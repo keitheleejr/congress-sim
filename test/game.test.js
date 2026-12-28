@@ -546,3 +546,24 @@ test('outcomes summary itemizes approval, capital and score for the cycle', asyn
   g = advancePhase(g);
   assert.equal(viewFor(g, st.seatId).me.outcomes, null);
 });
+
+test('weekly mood cards move the mood, nudge approval, and suggest a midterm swing', async () => {
+  const { applyMood, suggestedSwing } = await import('../src/game/game.js');
+  const { drawMood, MOOD_DECK } = await import('../src/game/events.js');
+  let g = advancePhase(newGame({ roster, settings: { presidentApproval: 44, genericBallot: -1 } }));
+  assert.equal(g.mood.president, 44);
+  assert.ok(MOOD_DECK.length >= 15);
+  const rSeat = g.seats.find((s) => s.party === 'R'); // R majority and R President by default
+  const dSeat = g.seats.find((s) => s.party === 'D');
+  const r0 = rSeat.approval, d0 = dSeat.approval;
+  g = applyMood(g, { title: 'Scandal', president: -6, majority: -4 });
+  assert.equal(g.mood.president, 38);
+  assert.equal(g.mood.majority, -5);
+  assert.equal(g.seats.find((s) => s.id === rSeat.id).approval, Math.max(0, r0 - 3 - 2));
+  assert.equal(g.seats.find((s) => s.id === dSeat.id).approval, d0);
+  // President's party is the majority: a weak President and a bad generic ballot mean a negative swing.
+  assert.ok(suggestedSwing(g) < -3);
+  // Draws avoid repeats until the deck runs out.
+  const seen = new Set();
+  for (let i = 0; i < MOOD_DECK.length - 1; i++) { const c = drawMood(g); assert.ok(!seen.has(c.id), c.id); seen.add(c.id); g = applyMood(g, c); }
+});

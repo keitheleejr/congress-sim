@@ -1,4 +1,4 @@
-import { api, toast, esc, fmtPos, roleLabel, COMMITTEE_LABELS, STAGE_LABELS } from './shared.js';
+import { api, toast, esc, fmtPos, roleLabel, COMMITTEE_LABELS, STAGE_LABELS, ballotLabel } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
 let key = sessionStorage.getItem('cs-key');
@@ -62,6 +62,7 @@ function render() {
   renderSpeeches();
   renderWhip();
   renderFunding();
+  renderMood();
   renderDeck();
   renderRoster();
   renderBills();
@@ -117,6 +118,19 @@ function fillSeatChoices() {
   const party = POSTS.maj.includes(role) ? state.majorityParty : state.majorityParty === 'R' ? 'D' : 'R';
   const seats = state.seats.filter((s) => s.party === party).sort((a, b) => (b.studentId ? 1 : 0) - (a.studentId ? 1 : 0) || Math.abs(b.lean) - Math.abs(a.lean));
   $('ar-seat').innerHTML = seats.map((s) => `<option value="${s.id}">${esc(seatLabel(s))}${s.role ? ` · ${esc(roleLabel(s.role))}` : ''}</option>`).join('');
+}
+
+async function renderMood() {
+  let m;
+  try { m = await api('admin/mood', { key }); } catch { return; }
+  const mood = m.mood ?? { president: 45, majority: 0, history: [] };
+  const partyWord = m.presidentParty === 'R' ? 'Republican' : 'Democratic';
+  $('mood-pres-k').textContent = `President's approval (${partyWord})`;
+  $('mood-pres').textContent = `${mood.president}%`;
+  $('mood-maj').textContent = ballotLabel(mood.majority, state.majorityParty);
+  $('mood-swing').innerHTML = `Midterm swing suggested by the mood: <b>${m.suggestedSwing > 0 ? '+' : ''}${m.suggestedSwing}</b> toward the majority.`;
+  if (!inUse($('midterm').closest('.card')) && !state.midterm) $('swing').value = m.suggestedSwing;
+  $('mood-history').innerHTML = (mood.history ?? []).slice(-8).reverse().map((h) => `Cycle ${h.cycle}: ${esc(h.title)} <span style="white-space:nowrap">(Pres ${h.dp >= 0 ? '+' : ''}${h.dp}, maj ${h.dm >= 0 ? '+' : ''}${h.dm})</span>`).join('<br>');
 }
 
 function renderFunding() {
@@ -424,6 +438,12 @@ $('bot-form').addEventListener('submit', (e) => {
     .then(() => { toast('Bill filed'); $('bot-form').reset(); syncBotKind(); document.activeElement?.blur(); refresh(); })
     .catch((err) => toast(err.message, true));
 });
+$('mood-draw').onclick = () => admin({ type: 'mood' }, "This week's mood released");
+$('mood-custom').onclick = () => {
+  if (!$('mood-title').value.trim()) return toast('Give the mood shift a headline', true);
+  admin({ type: 'mood-custom', title: $('mood-title').value, president: +$('mood-dp').value, majority: +$('mood-dm').value }, 'Mood shift released')
+    .then(() => { $('mood-title').value = ''; $('mood-dp').value = 0; $('mood-dm').value = 0; });
+};
 $('deal').onclick = () => { if (confirm('Deal one national and one targeted event now?')) admin({ type: 'deal' }, 'Events dealt'); };
 $('fund-set').onclick = () => admin({ type: 'funding-deadline', cycle: +$('fund-cycle').value }, 'Deadline set');
 $('fund-clear').onclick = () => admin({ type: 'funding-deadline', cycle: null }, 'Deadline cleared');
@@ -461,7 +481,7 @@ $('new-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const roster = $('roster').value.split('\n').map((s) => s.trim()).filter(Boolean);
   const confirmReplace = $('new-form').dataset.replace === 'true';
-  const settings = { majorityParty: $('maj-party').value, majoritySeats: +$('maj-size').value, presidentParty: $('pres-party').value };
+  const settings = { majorityParty: $('maj-party').value, majoritySeats: +$('maj-size').value, presidentParty: $('pres-party').value, presidentApproval: +$('pres-approval').value, genericBallot: +$('generic-ballot').value };
   api('admin', { method: 'POST', key, body: { type: 'new-game', roster, seed: +$('seed').value || 2027, confirmReplace, settings } })
     .then(() => {
       settingUp = false;

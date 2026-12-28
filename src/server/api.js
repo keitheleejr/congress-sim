@@ -136,6 +136,10 @@ export async function handle(req, { store, env, now = Date.now() }) {
         const { value } = await loadGame(store);
         return json({ ...value, studentScores: Object.fromEntries(Object.keys(value.students).map((id) => [id, G.scoreForStudent(value, id)])), bills: value.bills.map((b) => ({ ...b, effectiveCues: G.effectiveCues(value, b) })), reforms: Object.fromEntries(Object.entries(REFORMS).map(([k, r]) => [k, r.label])) });
       }
+      if (req.method === 'GET' && sub === 'mood') {
+        const { value } = await loadGame(store);
+        return json({ mood: value.mood, suggestedSwing: G.suggestedSwing(value), presidentParty: G.presidentParty(value) });
+      }
       if (req.method === 'GET' && sub === 'deck') {
         const { value } = await loadGame(store);
         return json(D.deckStatus(value));
@@ -195,6 +199,8 @@ export async function handle(req, { store, env, now = Date.now() }) {
               for (const c of cards) next = G.releaseEvent(next, D.cardToEvent(next, c), now);
               return next;
             }
+            case 'mood': return G.applyMood(state, D.drawMood(state), now);
+            case 'mood-custom': return G.applyMood(state, { title: String(body.title ?? 'Mood shift').slice(0, 120), text: String(body.text ?? '').slice(0, 300), president: body.president, majority: body.majority }, now);
             case 'funding-deadline': return G.setFundingDeadline(state, body.cycle, now);
             case 'introduce': {
               // Instructor files a bill for a bot (for example, a leadership CR from the Appropriations chair).

@@ -249,3 +249,38 @@ export function deckStatus(state) {
   const used = new Set(state.usedCards ?? []);
   return DECK.map((c) => ({ ...c, used: used.has(c.id), eligible: eligible(state, c) }));
 }
+
+// ---------- Weekly mood cards ----------
+// Each card moves the national mood: the President's approval (points) and the generic
+// ballot (the majority party's lead over the minority, in points). Written to work no
+// matter which party holds the White House or the House.
+export const MOOD_DECK = [
+  { id: 'mood-approval-slips', title: 'Poll: the President\'s approval slips amid the tariff fight', text: 'A new national poll shows the President losing ground with independents over trade.', president: -3, majority: 0 },
+  { id: 'mood-jobs', title: 'Strong jobs report lifts the President', text: 'Unemployment ticks down and wages rise. The White House takes a victory lap.', president: 3, majority: 1 },
+  { id: 'mood-gas', title: 'Prices at the pump climb', text: 'Gas prices jump for the third straight week. Voters notice.', president: -2, majority: -1 },
+  { id: 'mood-rally', title: 'A rally-around-the-flag bump', text: 'After a foreign crisis, voters rally behind the President, at least for now.', president: 4, majority: 0 },
+  { id: 'mood-crisis-drags', title: 'Approval sinks as the foreign crisis drags on', text: 'With no end in sight, support for the President\'s handling of the crisis falls.', president: -4, majority: -1 },
+  { id: 'mood-sour-majority', title: 'Generic ballot: voters sour on the majority', text: 'Asked which party they want running the House, voters lean away from the party in charge.', president: 0, majority: -3 },
+  { id: 'mood-message-lands', title: 'The majority\'s trade message lands with swing voters', text: 'Focus groups in swing districts respond well to the majority\'s case on trade.', president: 0, majority: 2 },
+  { id: 'mood-gridlock', title: 'Gridlock fatigue: voters blame the majority', text: 'Most voters say Congress is getting nothing done, and they blame the party in charge.', president: 0, majority: -2 },
+  { id: 'mood-markets', title: 'Markets rebound', text: 'Stocks recover their losses from the tariff scare.', president: 2, majority: 1 },
+  { id: 'mood-scandal', title: 'Scandal rocks the administration', text: 'A senior official resigns amid reports of misuse of office. The story dominates the week.', president: -5, majority: -1 },
+  { id: 'mood-address', title: 'The President\'s address gets good reviews', text: 'A prime-time address on the economy draws strong ratings and favorable coverage.', president: 2, majority: 0 },
+  { id: 'mood-farm-backlash', title: 'Farm-state backlash grows', text: 'Farm groups in safe and swing seats alike say the trade war is costing them dearly.', president: -2, majority: -2 },
+  { id: 'mood-independents', title: 'Independents drift toward the minority', text: 'Independent voters break toward the minority party in a string of polls.', president: -1, majority: -3 },
+  { id: 'mood-minority-stumbles', title: 'The minority party stumbles', text: 'A messaging misfire and an internal feud give the minority a bad week.', president: 0, majority: 2 },
+  { id: 'mood-steady', title: 'A quiet week: the mood holds steady', text: 'Little movement in the polls. Voters are tuned out.', president: 0, majority: 0 },
+  { id: 'mood-confidence', title: 'Consumer confidence falls', text: 'Americans say they feel worse about the economy than they did a month ago.', president: -3, majority: -1 },
+  { id: 'mood-deal', title: 'A bipartisan deal earns praise', text: 'Voters reward signs that Washington can still work together.', president: 1, majority: 2 },
+  { id: 'mood-shutdown-blame', when: 'shutdown', title: 'Shutdown poll: voters blame the majority', text: 'By a wide margin, voters say the party running the House is responsible for the shutdown.', president: -2, majority: -4 },
+];
+
+// Draw this week's mood card: unused and eligible; when the deck runs out, it reshuffles.
+export function drawMood(state) {
+  const used = new Set(state.mood?.usedCards ?? []);
+  const fits = (c) => !c.when || (c.when === 'shutdown' && state.funding?.status === 'shutdown');
+  let pool = MOOD_DECK.filter((c) => !used.has(c.id) && fits(c));
+  if (!pool.length) pool = MOOD_DECK.filter(fits);
+  const rand = mulberry32(hashString(`${state.seed}:mood:${state.cycle}:${(state.mood?.history ?? []).length}`));
+  return pool[Math.floor(rand() * pool.length)];
+}

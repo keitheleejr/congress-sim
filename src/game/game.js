@@ -53,6 +53,8 @@ export function newGame({ seed = 2027, roster = [], settings = {}, districts, no
   s0.majoritySeats = Math.floor(Number(s0.majoritySeats));
   if (!(s0.majoritySeats >= 51 && s0.majoritySeats <= 80)) throw new GameError('Majority size must be between 51 and 80 seats');
   if (settings.presidentParty) s0.presidentIdeal = settings.presidentParty === 'D' ? -0.3 : 0.3;
+  s0.presidentApproval = clamp(Math.round(Number(settings.presidentApproval ?? 45)), 20, 80);
+  s0.genericBallot = clamp(Math.round(Number(settings.genericBallot ?? 0)), -20, 20);
   s0.presidentParty = s0.presidentIdeal < 0 ? 'D' : 'R';
   const chamber = generateChamber({ seed, settings: s0, districts });
   if (roster.length > MAX_STUDENTS) throw new GameError(`At most ${MAX_STUDENTS} students`);
@@ -82,6 +84,8 @@ export function newGame({ seed = 2027, roster = [], settings = {}, districts, no
     speeches: [], // committee and floor speeches the instructor scores
     pressures: [], // temporary pushes from events on bills in a committee (see releaseEvent)
     funding: { status: 'funded', deadlineCycle: null, shutdownSessions: 0, log: [] },
+    // National mood: the President's approval (%) and the generic ballot (majority's lead, points).
+    mood: { president: s0.presidentApproval ?? 45, majority: s0.genericBallot ?? 0, history: [], usedCards: [] },
     events: [],
     history: [{ cycle: 0, centralization: centralizationIndex([]), billsPassed: 0, publicApproval: 45 }],
     publicApproval: 45,
@@ -748,6 +752,44 @@ function enactLaw(state, bill) {
   if (bill.kind === 'cr' || bill.kind === 'appropriations') fundGovernment(state, bill);
 }
 
+// ---------- National mood ----------
+
+// card: { id?, title, text, president: points, majority: points }
+// Moves the mood and nudges district approval: the President's party feels presidential
+// news, the majority party feels generic-ballot news (half the move, rounded).
+export function applyMood(state0, card, now = 0) {
+  const state = clone(state0);
+  const m = (state.mood ??= { president: 45, majority: 0, history: [], usedCards: [] });
+  const dp = Math.round(Number(card.president) || 0);
+  const dm = Math.round(Number(card.majority) || 0);
+  m.president = clamp(m.president + dp, 15, 85);
+  m.majority = clamp(m.majority + dm, -25, 25);
+  const presParty = presidentParty(state);
+  for (const seat of state.seats) {
+    let d = 0;
+    if (seat.party === presParty) d += Math.round(dp / 2);
+    if (seat.party === state.majorityParty) d += Math.round(dm / 2);
+    if (d) { const b = seat.approval; seat.approval = clamp(seat.approval + d, 0, 100); note(state, seat.id, 'approval', seat.approval - b, `National mood: ${card.title}`); }
+  }
+  m.history.push({ cycle: state.cycle, phase: state.phase, title: card.title, text: card.text ?? '', president: m.president, majority: m.majority, dp, dm });
+  if (card.id) m.usedCards.push(card.id);
+  log(state, now, `Mood: ${card.title} (President ${m.president}%, majority ${m.majority >= 0 ? '+' : ''}${m.majority})`);
+  return state;
+}
+
+export const presidentParty = (state) => state.settings.presidentParty ?? (state.settings.presidentIdeal < 0 ? 'D' : 'R');
+
+// A midterm swing (toward the majority) suggested by the mood: half the generic-ballot lead,
+// plus the President's approval relative to 50 (a fifth of it), counted for the majority if
+// it is the President's party and against it if not.
+export function suggestedSwing(state) {
+  const m = state.mood ?? { president: 45, majority: 0 };
+  const presTerm = (m.president - 50) / 5;
+  const same = presidentParty(state) === state.majorityParty;
+  const raw = m.majority / 2 + (same ? presTerm : -presTerm);
+  return Math.round(clamp(raw, -10, 10) * 2) / 2;
+}
+
 // ---------- Funding and shutdowns ----------
 
 function fundGovernment(state, bill) {
@@ -870,6 +912,7 @@ export function cycleSummary(state, seatId) {
     events: state.events.filter((e) => e.cycle === c && (!e.private || e.targets?.includes(seatId))).map((e) => ({ title: e.title, hitMe: !!e.targets?.includes(seatId) })),
     reforms: state.log.filter((l) => l.cycle === c && l.text.startsWith('Reform adopted')).map((l) => l.text.replace('Reform adopted: ', '')),
     funding: state.funding ?? null,
+    mood: { president: state.mood?.president ?? null, majority: state.mood?.majority ?? null, weeks: (state.mood?.history ?? []).filter((h) => h.cycle === c).map((h) => h.title) },
   };
 }
 
@@ -1139,6 +1182,7 @@ export function viewFor(state, seatId) {
     deals: state.deals,
     amendments: state.amendments ?? [],
     funding: state.funding ?? { status: 'funded', deadlineCycle: null, shutdownSessions: 0, log: [] },
+    mood: { president: state.mood?.president ?? 45, majority: state.mood?.majority ?? 0, history: (state.mood?.history ?? []).slice(-12), presidentParty: presidentParty(state) },
     // Statement text is public; scores are shown only to their authors.
     speeches: (state.speeches ?? []).map((x) => (x.seatId === seatId ? x : { ...x, quality: null })),
     me: me ? {

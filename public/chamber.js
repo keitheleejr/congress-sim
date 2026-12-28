@@ -1,4 +1,4 @@
-import { api, esc, hemicycle, fmtPos } from './shared.js';
+import { api, esc, hemicycle, fmtPos, ballotLabel } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
 const BLUE = '#5B8BD6', RED = '#E0605A', NV = '#3A4856', PANEL = '#16212C';
@@ -34,6 +34,14 @@ async function refresh() {
   const news = [...v.events].reverse().find((e) => !e.private && !e.targets?.length) ?? [...v.events].reverse().find((e) => !e.private);
   $('news').classList.toggle('hidden', !news);
   if (news) { $('news-title').textContent = news.title; $('news-text').textContent = news.text ?? ''; }
+
+  const md = v.mood ?? {};
+  const majName = v.majorityParty === 'R' ? 'R' : 'D';
+  $('cm-pres-k').textContent = `President's approval (${md.presidentParty === 'D' ? 'D' : 'R'})`;
+  $('cm-pres').textContent = `${md.president ?? '–'}%`;
+  $('cm-maj').textContent = md.majority === undefined ? '–' : ballotLabel(md.majority, majName);
+  const lastMood = (md.history ?? []).at(-1);
+  $('cm-last').textContent = lastMood ? `This week: ${lastMood.title}` : '';
 
   // Order seats left to right by position (ideology once visible, else district lean).
   const pos = (s) => s.ideology ?? (s.lean / 40 + (s.party === 'R' ? 0.25 : -0.25));

@@ -1,4 +1,4 @@
-import { api, toast, esc, fmtPos, wordCount, roleLabel, COMMITTEE_LABELS, STAGE_LABELS } from './shared.js';
+import { api, toast, esc, fmtPos, wordCount, roleLabel, COMMITTEE_LABELS, STAGE_LABELS, ballotLabel } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
 let code = localStorage.getItem('cs-code');
@@ -123,6 +123,7 @@ function renderRest() {
   renderVote(mySeat);
   renderFunding();
   renderOutcomes();
+  renderMoodCard();
   renderMembers();
   renderScale(me);
   renderBills(mySeat);
@@ -407,8 +408,22 @@ function fillOutcomes(o) {
       ${o.failed.length ? `<li>Stopped: ${o.failed.map((b) => `${esc(b.num)} ${esc(b.title)} (${STAGE[b.stage] ?? b.stage})`).join('; ')}</li>` : ''}
       ${o.reforms.length ? `<li>Rules changed: ${o.reforms.map(esc).join('; ')}</li>` : ''}
       ${o.events.length ? `<li>Events: ${o.events.map((e) => `${esc(e.title)}${e.hitMe ? ' <b>(hit your district)</b>' : ''}`).join('; ')}</li>` : ''}
+      ${o.mood?.weeks?.length ? `<li>National mood: ${o.mood.weeks.map(esc).join('; ')}. Now: President ${o.mood.president}%, generic ballot ${ballotLabel(o.mood.majority, view.majorityParty)}.</li>` : ''}
       ${o.funding?.status === 'shutdown' ? `<li><b>The government is shut down</b> (${o.funding.shutdownSessions} session${o.funding.shutdownSessions === 1 ? '' : 's'} so far).</li>` : o.funding?.deadlineCycle ? `<li>Government funded through the cycle ${o.funding.deadlineCycle} floor session.</li>` : ''}
     </ul>`;
+}
+
+function renderMoodCard() {
+  const md = view.mood ?? {};
+  const last = (md.history ?? []).at(-1);
+  const maj = view.majorityParty === 'R' ? 'Republicans' : 'Democrats';
+  $('mood-card').innerHTML = `<h2>National mood</h2>
+    <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+      <div class="stat"><div class="k">President's approval (${md.presidentParty === 'D' ? 'D' : 'R'})</div><div class="v">${md.president ?? '–'}%</div></div>
+      <div class="stat"><div class="k">Generic ballot</div><div class="v">${ballotLabel(md.majority ?? 0, view.majorityParty)}</div></div>
+    </div>
+    <p class="muted" style="margin:8px 0 0">Generic ballot = which party voters prefer for the House, and by how much. ${maj} hold the majority. The mood on election day shapes the midterm.</p>
+    ${last ? `<p style="margin:8px 0 0;font-size:14px"><b>This week:</b> ${esc(last.title)}${last.text ? ` <span class="muted">${esc(last.text)}</span>` : ''}</p>` : ''}`;
 }
 
 function renderFunding() {

@@ -66,3 +66,10 @@ export function hemicycle(el, seats, style, { width = 840, height = 440, dot = 1
     el.append(d);
   });
 }
+
+// Generic ballot as "D +4" (the leading party) or "Even", from the majority's lead.
+export function ballotLabel(majorityLead, majorityParty) {
+  if (!majorityLead) return 'Even';
+  const leader = majorityLead > 0 ? majorityParty : majorityParty === 'R' ? 'D' : 'R';
+  return `${leader} +${Math.abs(majorityLead)}`;
+}

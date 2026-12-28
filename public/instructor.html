@@ -37,6 +37,8 @@
           <div><label for="maj-party">Majority party</label><select id="maj-party"><option value="R">Republicans</option><option value="D">Democrats</option></select></div>
           <div><label for="maj-size">Majority seats (of 100)</label><input id="maj-size" type="number" min="51" max="80" value="54"></div>
           <div><label for="pres-party">President's party</label><select id="pres-party"><option value="R">Republican</option><option value="D">Democrat</option></select></div>
+          <div><label for="pres-approval">President's approval (%)</label><input id="pres-approval" type="number" min="20" max="80" value="45"></div>
+          <div><label for="generic-ballot">Generic ballot: majority leads by</label><input id="generic-ballot" type="number" min="-20" max="20" value="0"></div>
         </div>
         <p class="muted" style="margin:6px 0 0">Match the real House when you set up a semester. Bots hold the majority's leadership posts and chairs; the President's party decides which bills get vetoed, and it is usually the party that loses seats at a midterm.</p>
         <label for="seed">Chamber seed <span class="muted">(any whole number; the same seed gives the same chamber)</span></label>
@@ -77,6 +79,25 @@
         <input id="swing" type="number" value="-2" step="0.5">
         <div class="row" style="margin-top:10px"><button class="btn danger" id="midterm" type="button">Hold the midterm</button></div>
         <div id="midterm-result" class="muted" style="margin-top:10px"></div>
+      </section>
+
+      <section class="card" id="mood-panel">
+        <h2>National mood</h2>
+        <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <div class="stat"><div class="k" id="mood-pres-k">President's approval</div><div class="v" id="mood-pres">–</div></div>
+          <div class="stat"><div class="k">Generic ballot</div><div class="v" id="mood-maj">–</div></div>
+        </div>
+        <p class="muted" id="mood-swing" style="margin:8px 0 0"></p>
+        <div class="row" style="margin-top:10px"><button class="btn primary" id="mood-draw" type="button">Release this week's mood</button></div>
+        <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">Write your own mood shift</summary>
+          <label for="mood-title">Headline</label><input id="mood-title" type="text" maxlength="120">
+          <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+            <div><label for="mood-dp">President ±</label><input id="mood-dp" type="number" value="0"></div>
+            <div><label for="mood-dm">Majority ±</label><input id="mood-dm" type="number" value="0"></div>
+          </div>
+          <div class="row" style="margin-top:10px"><button class="btn" id="mood-custom" type="button">Release</button></div>
+        </details>
+        <div id="mood-history" class="muted" style="margin-top:10px"></div>
       </section>
 
       <section class="card">
