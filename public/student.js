@@ -121,7 +121,6 @@ function renderRest() {
   renderVote(mySeat);
   renderFunding();
   renderOutcomes();
-  renderMoodCard();
   renderMoodAlert(mySeat);
   renderMembers();
   renderScale(me);
@@ -416,17 +415,6 @@ function fillOutcomes(o) {
     </ul>`;
 }
 
-function renderMoodCard() {
-  const md = view.mood ?? {};
-  const maj = view.majorityParty === 'R' ? 'Republicans' : 'Democrats';
-  $('mood-card').innerHTML = `<h2>National mood</h2>
-    <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-      <div class="stat"><div class="k">President's approval (${md.presidentParty === 'D' ? 'D' : 'R'})</div><div class="v">${md.president ?? '–'}%</div></div>
-      <div class="stat"><div class="k">Generic ballot</div><div class="v">${ballotLabel(md.majority ?? 0, view.majorityParty)}</div></div>
-    </div>
-    ${view.senate ? `<p style="margin:8px 0 0;font-size:14px"><b>Senate:</b> ${view.senate.majorityParty === 'R' ? 'Republicans' : 'Democrats'} hold ${view.senate.seats[view.senate.majorityParty]} seats${view.senate.filibuster ? ', and the filibuster means most bills need 60 votes there' : ', and with no filibuster a simple majority passes bills'}. Bills the Senate can't pass get watered down; bills its majority opposes die there.${view.senate.moodShift ? ` Right now the national mood is nudging senators ${Math.abs(view.senate.moodShift) >= 0.04 ? 'noticeably' : 'slightly'} toward ${view.senate.moodShift > 0 ? 'Republican' : 'Democratic'} positions.` : ''}</p>` : ''}
-    <p class="muted" style="margin:8px 0 0">Generic ballot = which party voters prefer for the House, and by how much. ${maj} hold the majority. The mood on election day shapes the ${view.settings?.electionType === 'general' ? 'general election' : 'midterm'} that ends the game.</p>`;
-}
 
 // One pop-up for news the student hasn't seen yet: any national mood shift first, then any events below it.
 function renderMoodAlert(mySeat) {
