@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Congress Sim</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div id="join" class="card center-card hidden">
+  <h1 style="font-size:26px">Congress Sim</h1>
+  <p class="muted">Enter the six-character join code your instructor gave you.</p>
+  <form id="join-form">
+    <label for="code">Join code</label>
+    <input id="code" type="text" autocomplete="off" autocapitalize="characters" maxlength="6" required>
+    <div class="row" style="margin-top:14px"><button class="btn primary" type="submit">Take my seat</button></div>
+  </form>
+  <p class="muted" style="margin-top:16px">Instructor? Go to <a href="/instructor.html">the instructor panel</a>.</p>
+</div>
+
+<div id="app" class="hidden">
+  <header class="topbar"><div class="inner">
+    <div class="row" style="gap:16px"><span class="brand">Congress Sim</span><span class="sub" id="phase"></span></div>
+    <div class="row"><span class="chip" id="rules-chip"></span><span id="who" style="font-weight:600"></span><button class="btn small" id="signout" type="button" style="min-height:32px">Sign out</button></div>
+  </div></header>
+  <div class="wrap">
+    <aside class="side">
+      <section class="card" id="seat-card"></section>
+      <section class="card hidden" id="weights-card"></section>
+      <section class="card" id="score-card"></section>
+      <section id="events"></section>
+      <section class="card" id="intro-card"></section>
+      <section class="card" id="spend-card"></section>
+    </aside>
+    <div class="main">
+      <section class="card notice hidden" id="vote-card"></section>
+      <section class="card"><div class="between"><h2>Where the bills sit</h2><span class="muted">Left −1 · Right +1</span></div><div class="scale" id="scale"></div></section>
+      <section class="card"><div class="between"><h2>Bills</h2><span class="muted" id="bill-count"></span></div><div class="scroll"><table id="bills"></table></div></section>
+      <section class="card"><h2>Recent votes</h2><div class="scroll"><table id="results"></table></div></section>
+    </div>
+  </div>
+</div>
+<script type="module" src="/student.js"></script>
+</body>
+</html>

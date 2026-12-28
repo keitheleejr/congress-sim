@@ -1,0 +1,219 @@
+import { api, toast, esc, fmtPos, roleLabel, COMMITTEE_LABELS, STAGE_LABELS } from './shared.js';
+
+const $ = (id) => document.getElementById(id);
+let key = sessionStorage.getItem('cs-key');
+let state = null;
+let pub = null;
+
+const NEXT = { setup: 'Start cycle 1: introduction', introduction: 'Go to committee markup', committee: 'Go to Rules and whipping', rules: 'Go to the floor', floor: 'Go to outcomes', outcomes: 'Start the next cycle' };
+const inUse = (el) => el.contains(document.activeElement) && document.activeElement !== document.body;
+
+async function admin(body, ok) {
+  try {
+    const r = await api('admin', { method: 'POST', key, body });
+    if (ok) toast(ok);
+    await refresh();
+    return r;
+  } catch (err) { toast(err.message, true); }
+}
+
+async function download(path, name) {
+  const res = await fetch(`/api/admin/${path}`, { headers: { 'x-instructor-key': key } });
+  if (!res.ok) return toast('Download failed', true);
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function refresh() {
+  try {
+    state = await api('admin/state', { key });
+    pub = await api('state');
+  } catch (err) {
+    if (/instructor key/i.test(err.message)) { sessionStorage.removeItem('cs-key'); location.reload(); return; }
+    if (/No game yet/.test(err.message)) { state = null; }
+    else { toast(err.message, true); return; }
+  }
+  render();
+}
+
+function seatLabel(s) {
+  const st = s.studentId ? state.students[s.studentId] : null;
+  return `${st ? st.name + ' · ' : ''}${s.districtName} (${s.party})`;
+}
+
+function render() {
+  $('no-game').style.display = state ? 'none' : 'flex';
+  $('game').style.display = state ? 'flex' : 'none';
+  if (!state) { $('status').textContent = 'No game yet'; return; }
+
+  $('status').textContent = `Cycle ${state.cycle} · ${pub.phaseLabel} · R ${state.seats.filter((s) => s.party === 'R').length}, D ${state.seats.filter((s) => s.party === 'D').length}`;
+  $('phase-line').textContent = `Now: ${pub.phaseLabel}`;
+  $('advance').textContent = NEXT[state.phase];
+
+  renderVotePanel();
+  renderRoster();
+  renderBills();
+
+  // Reforms
+  if (!inUse($('reform'))) {
+    $('reform').innerHTML = Object.entries(state.reforms).map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('');
+  }
+  $('adopted').innerHTML = state.adoptedReforms.length
+    ? `Adopted: ${state.adoptedReforms.map((id) => esc(state.reforms[id])).join('; ')} · index ${state.centralization}`
+    : `No reforms yet · index ${state.centralization}`;
+
+  // Event targets
+  if (!inUse($('event-form'))) {
+    const sorted = [...state.seats].sort((a, b) => (b.studentId ? 1 : 0) - (a.studentId ? 1 : 0) || a.lean - b.lean);
+    $('ev-targets').innerHTML = sorted.map((s) => `<option value="${s.id}">${esc(seatLabel(s))}</option>`).join('');
+  }
+
+  $('log').innerHTML = [...state.log].reverse().slice(0, 60).map((l) => `<div>Cycle ${l.cycle}: ${esc(l.text)}</div>`).join('');
+}
+
+function renderVotePanel() {
+  const panel = $('vote-panel');
+  const open = state.votes.find((v) => v.status === 'open');
+  if (open) {
+    const b = state.bills.find((x) => x.id === open.billId);
+    const eligible = state.seats.filter((s) => s.controller === 'student' && (!open.members || open.members.includes(s.id))).length;
+    panel.innerHTML = `<h2>Vote open</h2>
+      <p style="margin:8px 0 0;font-weight:600">${esc(b.num)} ${esc(b.title)}</p>
+      <p class="muted">${open.kind}${open.amendment ? ` to ${fmtPos(open.amendment.position)}` : ''} · ${pub.openVoteCount ?? 0} of ${eligible} students have voted</p>
+      <div class="row" style="margin-top:10px"><button class="btn primary" id="close-vote" type="button">Close the vote</button></div>`;
+    $('close-vote').onclick = () => admin({ type: 'close-vote', voteId: open.id }, 'Vote closed');
+    return;
+  }
+  if (inUse(panel)) return;
+  const kindsFor = (b) => ({ committee: ['committee', 'amendment'], floor: ['floor', 'amendment'], vetoed: ['override'] }[b.stage] ?? []);
+  const options = state.bills.filter((b) => kindsFor(b).length).flatMap((b) => kindsFor(b).map((k) => `<option value="${b.id}|${k}">${esc(b.num)} ${esc(b.title)} · ${k}</option>`));
+  panel.innerHTML = `<h2>Open a vote</h2>
+    ${options.length ? `<form id="vote-form">
+      <label for="vf-pick">Bill and vote</label><select id="vf-pick">${options.join('')}</select>
+      <div id="amend-fields" class="hidden">
+        <label for="vf-pos">Amendment moves the bill to</label><input id="vf-pos" type="number" min="-1" max="1" step="0.05" value="0">
+        <label for="vf-author">Offered by</label><select id="vf-author"><option value="">(no credit)</option>${state.seats.filter((s) => s.studentId).map((s) => `<option value="${s.id}">${esc(seatLabel(s))}</option>`).join('')}</select>
+      </div>
+      <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">Open the vote</button></div>
+    </form>` : '<p class="muted">No bill is at a stage for a vote.</p>'}`;
+  const f = $('vote-form');
+  if (!f) return;
+  const sync = () => $('amend-fields').classList.toggle('hidden', !$('vf-pick').value.endsWith('|amendment'));
+  $('vf-pick').addEventListener('change', sync); sync();
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const [billId, kind] = $('vf-pick').value.split('|');
+    const body = { type: 'open-vote', billId, kind };
+    if (kind === 'amendment') body.amendment = { position: +$('vf-pos').value, author: $('vf-author').value || null };
+    admin(body, 'Vote opened');
+  });
+}
+
+function renderRoster() {
+  const t = $('roster-table');
+  if (inUse(t)) return;
+  const students = Object.values(state.students);
+  $('roster-count').textContent = `${students.length} students`;
+  const openSeats = state.seats.filter((s) => s.role && !s.studentId).sort((a, b) => a.roleOrder - b.roleOrder);
+  const rows = students.map((st) => {
+    const s = state.seats.find((x) => x.id === st.seatId);
+    const sc = state.scores[st.seatId] ?? { policy: 0, influence: 0 };
+    return `<tr>
+      <td style="min-width:150px"><b>${esc(st.name)}</b><div class="muted">${s ? `${esc(s.districtName)} · lean ${s.lean > 0 ? 'R+' + s.lean : 'D+' + -s.lean}` : `Lost seat · ${esc(st.newRole ?? '')}`}</div></td>
+      <td style="font-family:ui-monospace,monospace;font-size:15px">${esc(st.joinCode)}</td>
+      <td>${s ? `<span class="party-${s.party}">${s.party}</span> · ${esc(roleLabel(s.role))}` : '—'}</td>
+      <td>${s ? s.approval : '—'} / ${sc.policy} / ${sc.influence}<div class="muted">${st.weights ? `${st.weights.reelection}-${st.weights.policy}-${st.weights.influence}` : 'weights not set'}</div></td>
+      <td>${state.capital[st.seatId] ?? '—'}</td>
+      <td style="min-width:330px"><div class="row" style="flex-wrap:nowrap">
+        ${s ? `<button class="btn small ${s.controller === 'autopilot' ? 'on' : ''}" data-auto="${s.id}" data-on="${s.controller !== 'autopilot'}" type="button">${s.controller === 'autopilot' ? 'Autopilot on' : 'Autopilot'}</button>` : ''}
+        <select class="small" data-move="${st.id}" aria-label="Move ${esc(st.name)} to another role" style="min-height:34px;width:130px"><option value="">Move to…</option>${openSeats.map((o) => `<option value="${o.id}">${esc(roleLabel(o.role))} (${o.party}, ${o.districtName})</option>`).join('')}</select>
+        <button class="btn small danger" data-remove="${st.id}" data-name="${esc(st.name)}" type="button">Remove</button>
+      </div></td></tr>`;
+  });
+  t.innerHTML = `<thead><tr><th>Student</th><th>Join code</th><th>Role</th><th>Approval / policy / influence</th><th>Capital</th><th></th></tr></thead><tbody>${rows.join('')}</tbody>`;
+  t.querySelectorAll('[data-auto]').forEach((b) => (b.onclick = () => admin({ type: 'autopilot', seatId: b.dataset.auto, on: b.dataset.on === 'true' }, 'Updated')));
+  t.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = () => {
+    if (confirm(`Remove ${b.dataset.name}? Their seat goes to a bot.`)) admin({ type: 'remove-student', studentId: b.dataset.remove }, 'Student removed');
+  }));
+  t.querySelectorAll('[data-move]').forEach((sel) => (sel.onchange = () => {
+    if (sel.value) admin({ type: 'move-student', studentId: sel.dataset.move, toSeatId: sel.value }, 'Student moved');
+  }));
+}
+
+function renderBills() {
+  const t = $('bills');
+  const stud = (id) => { const s = state.seats.find((x) => x.id === id); return s ? seatLabel(s) : id; };
+  t.innerHTML = `<thead><tr><th>Bill</th><th>Committee</th><th>Stage</th><th>Position</th><th></th></tr></thead><tbody>
+    ${[...state.bills].reverse().map((b) => `<tr>
+      <td><b>${esc(b.num)}</b> ${esc(b.title)}<div class="muted">${esc(stud(b.sponsor))} · cycle ${b.cycle}</div></td>
+      <td>${COMMITTEE_LABELS[b.committee]}</td>
+      <td><span class="pill ${b.stage}">${STAGE_LABELS[b.stage] ?? b.stage}</span>${b.rule ? `<div class="muted">${b.rule} rule</div>` : ''}</td>
+      <td>${fmtPos(b.position)}</td>
+      <td>${b.stage === 'reported' ? `<div class="row">${['open', 'structured', 'closed'].map((r) => `<button class="btn small" data-rule="${r}" data-bill="${b.id}" type="button">${r}</button>`).join('')}</div>` : ''}</td>
+    </tr>`).join('') || '<tr><td colspan="5" class="muted">No bills yet.</td></tr>'}</tbody>`;
+  t.querySelectorAll('[data-rule]').forEach((b) => (b.onclick = () => admin({ type: 'rule', billId: b.dataset.bill, rule: b.dataset.rule }, 'Rule set')));
+}
+
+// ---------- Wiring ----------
+
+$('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  key = $('key').value;
+  try {
+    await api('admin/state', { key }).catch((err) => { if (!/No game yet/.test(err.message)) throw err; });
+    sessionStorage.setItem('cs-key', key);
+    start();
+  } catch (err) { toast(err.message, true); }
+});
+$('signout').onclick = () => { sessionStorage.removeItem('cs-key'); location.reload(); };
+$('advance').onclick = () => admin({ type: 'advance' }, 'Phase advanced');
+$('adopt').onclick = () => {
+  const label = $('reform').selectedOptions[0]?.textContent;
+  if (confirm(`Adopt "${label}"? This changes how members vote from now on.`)) admin({ type: 'reform', reformId: $('reform').value }, 'Reform adopted');
+};
+$('midterm').onclick = () => {
+  if (confirm('Hold the midterm now? Seats may change hands, and defeated students lose their seats.')) admin({ type: 'midterm', swingToMajority: +$('swing').value }, 'Midterm held');
+};
+$('export').onclick = () => download('export', `congress-sim-roll-calls-cycle${state.cycle}.csv`);
+$('backup').onclick = () => download('backup', `congress-sim-backup-cycle${state.cycle}.json`);
+$('restore').onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file || !confirm(`Replace the current game with ${file.name}?`)) return;
+  try { await admin({ type: 'restore', state: JSON.parse(await file.text()) }, 'Backup restored'); }
+  catch { toast('That file is not a valid backup', true); }
+};
+$('reset').onclick = () => {
+  if (!confirm('Start a new game? Download a backup first. The current game will be replaced.')) return;
+  state = null; render();
+  $('new-form').dataset.replace = 'true';
+};
+$('new-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const roster = $('roster').value.split('\n').map((s) => s.trim()).filter(Boolean);
+  admin({ type: 'new-game', roster, seed: +$('seed').value || 2027, confirmReplace: $('new-form').dataset.replace === 'true' }, 'Game created');
+});
+$('add-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  admin({ type: 'add-student', name: $('add-name').value }, 'Student added').then(() => ($('add-name').value = ''));
+});
+$('event-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const card = {
+    title: $('ev-title').value, text: $('ev-text').value,
+    targets: [...$('ev-targets').selectedOptions].map((o) => o.value),
+    approval: +$('ev-appr').value || 0, capital: +$('ev-cap').value || 0, publicApproval: +$('ev-pub').value || 0,
+  };
+  admin({ type: 'event', card }, 'Event released').then(() => $('event-form').reset());
+});
+
+function start() {
+  $('login').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  refresh();
+  setInterval(() => { if (!document.hidden && !inUse($('app'))) refresh(); }, 6000);
+}
+
+if (key) start();
+else $('login').classList.remove('hidden');

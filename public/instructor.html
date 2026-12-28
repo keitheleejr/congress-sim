@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Congress Sim · Instructor</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div id="login" class="card center-card hidden">
+  <h1 style="font-size:24px">Instructor panel</h1>
+  <form id="login-form">
+    <label for="key">Instructor key</label>
+    <input id="key" type="password" autocomplete="current-password" required>
+    <div class="row" style="margin-top:14px"><button class="btn primary" type="submit">Sign in</button></div>
+  </form>
+  <p class="muted" style="margin-top:12px">The key is the INSTRUCTOR_KEY value set in Netlify. It stays in this browser tab only.</p>
+</div>
+
+<div id="app" class="hidden">
+  <header class="topbar"><div class="inner">
+    <div class="row" style="gap:16px"><span class="brand">Congress Sim · Instructor</span><span class="sub" id="status"></span></div>
+    <div class="row">
+      <a class="chip" href="/chamber.html" target="_blank" rel="noopener">Open chamber screen</a>
+      <button class="btn small" id="signout" type="button" style="min-height:32px">Sign out</button>
+    </div>
+  </div></header>
+
+  <div class="wrap" id="no-game" style="display:none">
+    <section class="card" style="flex:1 1 520px;max-width:640px">
+      <h2>Set up the game</h2>
+      <p class="muted">One name per line. Names fill roles in order: Speaker, Majority Leader, Appropriations Chair, Rules Chair, Agriculture Chair, two hardliners, a majority frontliner, Minority Leader, Minority Whip, Appropriations ranking member, a minority frontliner, then two Problem Solvers. Students 15 to 30 add more roles. You can add, remove or move students later.</p>
+      <form id="new-form">
+        <label for="roster">Roster</label>
+        <textarea id="roster" placeholder="Ava Jones&#10;Ben Smith"></textarea>
+        <label for="seed">Chamber seed <span class="muted">(any whole number; the same seed gives the same chamber)</span></label>
+        <input id="seed" type="number" value="2027">
+        <div class="row" style="margin-top:14px"><button class="btn primary" type="submit">Create the House</button></div>
+      </form>
+    </section>
+  </div>
+
+  <div class="wrap" id="game" style="display:none">
+    <aside class="side">
+      <section class="card">
+        <h2>Session control</h2>
+        <p class="muted" id="phase-line"></p>
+        <div class="row" style="margin-top:10px"><button class="btn primary" id="advance" type="button"></button></div>
+      </section>
+
+      <section class="card" id="vote-panel"></section>
+
+      <section class="card">
+        <h2>Reforms</h2>
+        <p class="muted">Adopt a reform after the chamber votes for it. It takes effect from the next vote.</p>
+        <select id="reform"></select>
+        <div class="row" style="margin-top:10px"><button class="btn" id="adopt" type="button">Adopt reform</button></div>
+        <div id="adopted" class="muted" style="margin-top:10px"></div>
+      </section>
+
+      <section class="card">
+        <h2>Release an event</h2>
+        <form id="event-form">
+          <label for="ev-title">Title</label><input id="ev-title" type="text" required>
+          <label for="ev-text">Text</label><input id="ev-text" type="text">
+          <label for="ev-targets">Hits (Ctrl or Cmd to pick several; pick none for class-wide news with no score effect)</label>
+          <select id="ev-targets" multiple size="6"></select>
+          <div class="stat-grid">
+            <div><label for="ev-appr">Approval ±</label><input id="ev-appr" type="number" value="0"></div>
+            <div><label for="ev-cap">Capital ±</label><input id="ev-cap" type="number" value="0"></div>
+            <div><label for="ev-pub">Public ±</label><input id="ev-pub" type="number" value="0"></div>
+          </div>
+          <div class="row" style="margin-top:12px"><button class="btn" type="submit">Release</button></div>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>Midterm election</h2>
+        <label for="swing">National swing toward the majority party (points; negative hurts it)</label>
+        <input id="swing" type="number" value="-2" step="0.5">
+        <div class="row" style="margin-top:10px"><button class="btn danger" id="midterm" type="button">Hold the midterm</button></div>
+      </section>
+
+      <section class="card">
+        <h2>Data and backups</h2>
+        <div class="row">
+          <button class="btn" id="export" type="button">Roll calls (CSV)</button>
+          <button class="btn" id="backup" type="button">Download backup</button>
+        </div>
+        <label for="restore">Restore from a backup file</label>
+        <input id="restore" type="file" accept="application/json">
+        <hr style="border:none;border-top:1px solid var(--line);margin:16px 0">
+        <button class="btn danger" id="reset" type="button">Start a new game…</button>
+      </section>
+    </aside>
+
+    <div class="main">
+      <section class="card">
+        <div class="between"><h2>Roster</h2><span class="muted" id="roster-count"></span></div>
+        <div class="scroll"><table id="roster-table"></table></div>
+        <form id="add-form" class="row" style="margin-top:14px">
+          <input id="add-name" type="text" placeholder="New student's name" style="flex:1 1 220px" aria-label="New student's name" required>
+          <button class="btn" type="submit">Add student</button>
+        </form>
+      </section>
+      <section class="card">
+        <h2>Bills</h2>
+        <div class="scroll"><table id="bills"></table></div>
+      </section>
+      <section class="card">
+        <h2>Log</h2>
+        <div id="log" class="muted" style="max-height:260px;overflow:auto"></div>
+      </section>
+    </div>
+  </div>
+</div>
+<script type="module" src="/instructor.js"></script>
+</body>
+</html>

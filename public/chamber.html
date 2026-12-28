@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Congress Sim · Chamber</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  body { background: #101922; color: #fff; }
+  .screen { max-width: 1600px; margin: 0 auto; padding: 32px 40px; display: flex; flex-direction: column; gap: 22px; min-height: 100vh; }
+  .panel { background: #16212C; border-radius: 16px; padding: 18px 20px; }
+  .k { font-size: 14px; color: #9FB0C0; }
+  .big { font-family: 'Space Grotesk', sans-serif; font-size: 40px; font-weight: 700; line-height: 1.1; }
+  .eyebrow { font-size: 15px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #9FB0C0; }
+  .verdict { border-radius: 12px; padding: 10px 20px; font-family: 'Space Grotesk', sans-serif; font-size: 28px; font-weight: 700; }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; margin-right: 22px; color: #C9D2DB; font-size: 15px; }
+  .sw { width: 14px; height: 14px; border-radius: 999px; display: inline-block; box-sizing: border-box; }
+  table td, table th { border-color: #2C3A48; color: #fff; }
+  table th { color: #9FB0C0; }
+  .layout { display: flex; gap: 32px; flex-wrap: wrap; }
+  .left { flex: 1 1 760px; display: flex; flex-direction: column; align-items: center; }
+  .right { flex: 0 1 480px; display: flex; flex-direction: column; gap: 16px; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="between" style="align-items:flex-end">
+    <div><div class="eyebrow" id="eyebrow">Congress Sim</div><h1 id="title" style="font-size:42px;margin-top:6px">The House</h1></div>
+    <div class="verdict hidden" id="verdict"></div>
+  </div>
+  <div class="layout">
+    <div class="left panel">
+      <div id="hemi" role="img" aria-label="Seating chart of the House"></div>
+      <div class="legend" style="margin-top:16px">
+        <span><i class="sw" style="background:#5B8BD6"></i>Democrat</span>
+        <span><i class="sw" style="background:#E0605A"></i>Republican</span>
+        <span id="lg-vote"><i class="sw" style="background:#C9D2DB"></i>Filled: yes</span>
+        <span id="lg-no"><i class="sw" style="border:3px solid #C9D2DB"></i>Ring: no</span>
+        <span id="lg-nv"><i class="sw" style="background:#3A4856"></i>Not voting</span>
+      </div>
+    </div>
+    <div class="right">
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+        <div class="panel"><div class="k">Yes</div><div class="big" id="yes">–</div></div>
+        <div class="panel"><div class="k">No</div><div class="big" id="no">–</div></div>
+        <div class="panel"><div class="k">Not voting</div><div class="big" id="nv">–</div></div>
+      </div>
+      <div class="panel"><div class="eyebrow" style="font-size:13px">By party</div><table id="byparty" style="margin-top:6px;font-size:17px"></table></div>
+      <div class="panel">
+        <div class="between"><div class="eyebrow" style="font-size:13px">Centralization index</div><div class="big" style="font-size:28px" id="ci">–</div></div>
+        <svg id="spark" role="img" aria-label="Centralization index by cycle" width="100%" height="96" viewBox="0 0 440 96" preserveAspectRatio="none" style="display:block;margin-top:8px"></svg>
+        <div class="between k" style="font-size:13px"><span>Start</span><span id="spark-end">Now</span></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
+        <div class="panel"><div class="k">Laws this cycle</div><div class="big" style="font-size:32px" id="laws">–</div></div>
+        <div class="panel"><div class="k">Public approval</div><div class="big" style="font-size:32px" id="pa">–</div></div>
+      </div>
+      <div class="panel"><div class="k">Rules in force</div><div id="rules" style="margin-top:6px;font-size:15px;line-height:1.6"></div></div>
+    </div>
+  </div>
+</div>
+<script type="module" src="/chamber.js"></script>
+</body>
+</html>
