@@ -196,35 +196,28 @@ async function renderWhip() {
 function renderSpeeches() {
   const speeches = state.speeches ?? [];
   const name = (id) => { const s = state.seats.find((x) => x.id === id); return s ? seatLabel(s) : id; };
-  const billName = (id) => { const b = state.bills.find((x) => x.id === id); return b ? `${b.num} ${b.title}` : id; };
-  const scoreButtons = (attr) => [1, 2, 3, 4, 5].map((q) => `<button class="btn small" type="button" ${attr}="${q}">${q}</button>`).join('');
-  const pending = speeches.filter((x) => x.status === 'pending');
+  const target = (x) => {
+    const b = state.bills.find((y) => y.id === x.billId);
+    if (!x.amendmentId) return `${b?.num ?? ''} ${b?.title ?? ''}`;
+    const a = (state.amendments ?? []).find((y) => y.id === x.amendmentId);
+    return `amendment to ${b?.num ?? ''} (“${a?.note ?? ''}”)`;
+  };
+  const queue = speeches.filter((x) => x.status === 'pending').sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
   const q = $('speech-queue');
-  if (!inUse(q)) {
-    q.innerHTML = pending.length ? `<h3>Written statements to score</h3>${pending.map((x) => `
-      <div style="border-top:1px solid var(--line-soft);padding:10px 0">
-        <div><b>${esc(name(x.seatId))}</b> · ${x.stance > 0 ? 'for' : 'against'} ${esc(billName(x.billId))} · ${x.scope}</div>
-        <p style="margin:4px 0 6px;font-size:14px;white-space:pre-line">${esc(x.text)}</p>
-        <div class="row" data-speech="${x.id}">${scoreButtons('data-q')}</div>
-      </div>`).join('')}` : '<p class="muted">No written statements waiting.</p>';
-    q.querySelectorAll('[data-speech]').forEach((row) => row.querySelectorAll('[data-q]').forEach((b) =>
-      (b.onclick = () => admin({ type: 'score-speech', speechId: row.dataset.speech, quality: +b.dataset.q }, `Scored ${b.dataset.q}`))));
-  }
-  const form = $('speech-form');
-  if (!inUse(form)) {
-    const studs = state.seats.filter((s) => s.studentId).sort((a, b) => state.students[a.studentId].name.localeCompare(state.students[b.studentId].name));
-    $('sp-who').innerHTML = studs.map((s) => `<option value="${s.id}">${esc(seatLabel(s))}</option>`).join('');
-    const debatable = state.bills.filter((b) => b.position !== null && ['committee', 'reported', 'floor', 'vetoed'].includes(b.stage));
-    $('sp-bill').innerHTML = debatable.length ? debatable.map((b) => `<option value="${b.id}">${esc(b.num)} ${esc(b.title)} (${b.stage === 'committee' ? 'committee' : 'floor'})</option>`).join('') : '<option value="">No scored bill is being debated</option>';
-    $('sp-scores').innerHTML = scoreButtons('data-rec');
-    $('sp-scores').querySelectorAll('[data-rec]').forEach((b) => (b.onclick = () => {
-      if (!$('sp-bill').value) return toast('No bill to attach the speech to', true);
-      admin({ type: 'score-speech', seatId: $('sp-who').value, billId: $('sp-bill').value, stance: +$('sp-stance').value, quality: +b.dataset.rec, note: $('sp-note').value }, `Speech recorded: ${b.dataset.rec}`)
-        .then(() => ($('sp-note').value = ''));
-    }));
-  }
+  q.innerHTML = queue.length ? queue.map((x, i) => `
+    <div style="border-top:1px solid var(--line-soft);padding:10px 0">
+      <div><span class="muted">${i + 1}.</span> <b>${esc(name(x.seatId))}</b> · <b style="color:${x.stance > 0 ? 'var(--good)' : 'var(--warn)'}">${x.stance > 0 ? 'for' : 'against'}</b> ${esc(target(x))} <span class="muted">· ${x.scope}</span></div>
+      <div class="row" style="margin-top:6px" data-speech="${x.id}">
+        ${[1, 2, 3, 4, 5].map((n) => `<button class="btn small" type="button" data-q="${n}" aria-label="Score ${n}">${n}</button>`).join('')}
+        <button class="btn small" type="button" data-skip="1">Not called</button>
+      </div>
+    </div>`).join('') : '<p class="muted">No one is waiting to speak.</p>';
+  q.querySelectorAll('[data-speech]').forEach((row) => {
+    row.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => admin({ type: 'score-speech', speechId: row.dataset.speech, quality: +b.dataset.q }, `Scored ${b.dataset.q}`)));
+    row.querySelector('[data-skip]').onclick = () => admin({ type: 'score-speech', speechId: row.dataset.speech, quality: 'skip' }, 'Removed from the queue');
+  });
   const recent = speeches.filter((x) => x.status === 'scored').slice(-6).reverse();
-  $('speech-recent').innerHTML = recent.length ? `<b>Recent:</b><br>${recent.map((x) => `${esc(name(x.seatId))} ${x.stance > 0 ? 'for' : 'against'} ${esc(state.bills.find((b) => b.id === x.billId)?.num)} · ${x.scope} · ${x.quality}/5`).join('<br>')}` : '';
+  $('speech-recent').innerHTML = recent.length ? `<b>Recent:</b><br>${recent.map((x) => `${esc(name(x.seatId))} ${x.stance > 0 ? 'for' : 'against'} ${esc(target(x))} · ${x.quality}/5`).join('<br>')}` : '';
 }
 
 function renderVotePanel() {

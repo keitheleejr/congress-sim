@@ -364,33 +364,40 @@ test('the instructor scores bills and amendments that students describe', async 
   if (g.bills[0].stage !== 'committee') assert.throws(() => scoreBill(g, 'HR1', 0.5), /still in committee/);
 });
 
-test('scored speeches move bots the way the speaker argued', async () => {
-  const { submitStatement, scoreSpeech, whipCount } = await import('../src/game/game.js');
+test('the speaker queue: students ask to speak, the instructor scores, bots move', async () => {
+  const { requestToSpeak, withdrawSpeechRequest, scoreSpeech, whipCount, offerAmendment } = await import('../src/game/game.js');
   let g = advancePhase(newGame({ roster }));
   const sponsor = studentOn(g, 'agriculture');
   g = introduceBill(g, sponsor, { title: 'Tariff relief', committee: 'agriculture', position: 0.1 });
   g.bills[0].stage = 'floor'; g.bills[0].rule = 'open';
   const before = whipCount(g, 'HR1');
-  // A student's written statement waits for a score and changes nothing until scored.
-  g = submitStatement(g, sponsor, 'HR1', { stance: 1, text: 'Farmers in my district lost their markets.' });
+  g = requestToSpeak(g, sponsor, { billId: 'HR1', stance: 1 });
   assert.equal(g.speeches[0].status, 'pending');
-  assert.equal(whipCount(g, 'HR1').yes, before.yes);
-  assert.throws(() => submitStatement(g, sponsor, 'HR1', { stance: 1, text: 'Again' }), /already have a statement/);
-  g = scoreSpeech(g, { speechId: 'SP1', quality: 5 });
-  // A spoken speech recorded by the instructor from another student, also for the bill.
+  assert.equal(whipCount(g, 'HR1').yes, before.yes, 'a request alone changes nothing');
+  assert.throws(() => requestToSpeak(g, sponsor, { billId: 'HR1', stance: 1 }), /already in line/);
   const other = g.seats.find((s) => s.studentId && s.id !== sponsor).id;
-  g = scoreSpeech(g, { seatId: other, billId: 'HR1', stance: 1, quality: 5 });
+  g = requestToSpeak(g, other, { billId: 'HR1', stance: 1 });
+  g = scoreSpeech(g, { speechId: 'SP1', quality: 5 });
+  g = scoreSpeech(g, { speechId: 'SP2', quality: 5 });
   const after = whipCount(g, 'HR1');
-  assert.ok(after.yes >= before.yes, `yes ${before.yes} -> ${after.yes}`);
   const margin = (w, id) => w.members.find((m) => m.id === id)?.margin;
   const bot = after.members.find((m) => !m.student);
   assert.ok(margin(after, bot.id) > margin(before, bot.id), 'bots move toward yes');
   assert.ok(g.scores[sponsor].influence >= 2, 'a 5 earns influence');
   assert.throws(() => scoreSpeech(g, { speechId: 'SP1', quality: 3 }), /not waiting/);
-  // Speeches against push the other way, and one member's total is capped.
-  let h = g;
-  for (let i = 0; i < 6; i++) h = scoreSpeech(h, { seatId: other, billId: 'HR1', stance: -1, quality: 5 });
-  assert.ok(margin(whipCount(h, 'HR1'), bot.id) < margin(after, bot.id));
+  // Passing on a request, and withdrawing one.
+  g = requestToSpeak(g, sponsor, { billId: 'HR1', stance: -1 });
+  g = scoreSpeech(g, { speechId: 'SP3', quality: 'skip' });
+  assert.equal(g.speeches[2].status, 'not-called');
+  g = requestToSpeak(g, other, { billId: 'HR1', stance: -1 });
+  g = withdrawSpeechRequest(g, other, 'SP4');
+  assert.equal(g.speeches[3].status, 'withdrawn');
+  // Speeches on an amendment count on the amendment, not the bill.
+  g = offerAmendment(g, other, 'HR1', { note: 'Caps payments' });
+  g = requestToSpeak(g, sponsor, { amendmentId: 'A1', stance: 1 });
+  assert.equal(g.speeches.at(-1).amendmentId, 'A1');
+  g = scoreSpeech(g, { speechId: g.speeches.at(-1).id, quality: 5 });
+  assert.equal(margin(whipCount(g, 'HR1'), bot.id), margin(after, bot.id), 'bill count unchanged by amendment speech');
 });
 
 test('funding deadline, shutdown penalty, and a CR that ends it', async () => {

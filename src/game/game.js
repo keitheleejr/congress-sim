@@ -317,61 +317,66 @@ export function withdrawBill(state0, seatId, billId, now = 0) {
 
 // ---------- Speeches ----------
 
-export const STATEMENT_WORDS = 150;
 
 // Scope follows where the bill is: committee speeches move committee votes, floor
 // speeches move floor and override votes.
 const scopeOf = (bill) => (bill.stage === 'committee' ? 'committee' : 'floor');
 
-// A student submits a written statement; it waits for the instructor's score.
-export function submitStatement(state0, seatId, billId, { stance, text }, now = 0) {
+// A student asks to speak for or against a bill or an amendment; the request joins the
+// instructor's speaker queue, and the instructor scores the speech when it is given.
+export function requestToSpeak(state0, seatId, { billId, amendmentId = null, stance }, now = 0) {
   const state = clone(state0);
   const seat = seatOf(state, seatId);
-  const bill = billOf(state, billId);
+  let bill;
+  let am = null;
+  if (amendmentId) {
+    am = (state.amendments ?? []).find((x) => x.id === amendmentId);
+    if (!am || !['pending', 'voting'].includes(am.status)) throw new GameError('That amendment is not up for debate');
+    bill = billOf(state, am.billId);
+  } else bill = billOf(state, billId);
   if (!['committee', 'floor', 'reported', 'vetoed'].includes(bill.stage)) throw new GameError('That bill is not being debated');
   if (bill.stage === 'committee' && !seat.committees.includes(bill.committee)) throw new GameError('Only committee members speak in markup', 403);
   const st = Number(stance);
-  if (![1, -1].includes(st)) throw new GameError('Say whether you speak for or against the bill');
-  const t = String(text ?? '').trim();
-  if (!t) throw new GameError('Write your statement');
-  if (wordCount(t) > STATEMENT_WORDS) throw new GameError(`Keep it to ${STATEMENT_WORDS} words`);
+  if (![1, -1].includes(st)) throw new GameError('Say whether you speak for or against');
   state.speeches ??= [];
   const scope = scopeOf(bill);
-  if (state.speeches.some((x) => x.billId === billId && x.seatId === seatId && x.scope === scope && x.status === 'pending')) throw new GameError('You already have a statement waiting on this bill');
-  state.speeches.push({ id: `SP${state.speeches.length + 1}`, billId, seatId, party: seat.party, scope, stance: st, text: t, kind: 'written', quality: null, status: 'pending', cycle: state.cycle, at: now });
+  if (state.speeches.some((x) => x.seatId === seatId && x.billId === bill.id && (x.amendmentId ?? null) === (am?.id ?? null) && x.status === 'pending')) throw new GameError('You are already in line to speak on that');
+  state.speeches.push({ id: `SP${state.speeches.length + 1}`, billId: bill.id, amendmentId: am?.id ?? null, seatId, party: seat.party, scope, stance: st, kind: 'request', quality: null, status: 'pending', cycle: state.cycle, at: now });
   return state;
 }
 
-// The instructor scores a written statement, or records a speech given in class.
-export function scoreSpeech(state0, { speechId, seatId, billId, stance, quality, note }, now = 0) {
+export function withdrawSpeechRequest(state0, seatId, speechId) {
   const state = clone(state0);
+  const sp = (state.speeches ?? []).find((x) => x.id === speechId);
+  if (!sp || sp.seatId !== seatId || sp.status !== 'pending') throw new GameError('No waiting request of yours');
+  sp.status = 'withdrawn';
+  return state;
+}
+
+// The instructor scores a speech from the queue (or passes on it).
+export function scoreSpeech(state0, { speechId, quality }, now = 0) {
+  const state = clone(state0);
+  const sp = (state.speeches ?? []).find((x) => x.id === speechId);
+  if (!sp || sp.status !== 'pending') throw new GameError('That speaker is not waiting in the queue');
+  if (quality === null || quality === 'skip') {
+    sp.status = 'not-called';
+    return state;
+  }
   const q = Number(quality);
   if (![1, 2, 3, 4, 5].includes(q)) throw new GameError('Score the speech from 1 to 5');
-  state.speeches ??= [];
-  let sp;
-  if (speechId) {
-    sp = state.speeches.find((x) => x.id === speechId);
-    if (!sp || sp.status !== 'pending') throw new GameError('That statement is not waiting for a score');
-  } else {
-    const seat = seatOf(state, seatId);
-    const bill = billOf(state, billId);
-    const st = Number(stance);
-    if (![1, -1].includes(st)) throw new GameError('For or against?');
-    sp = { id: `SP${state.speeches.length + 1}`, billId, seatId, party: seat.party, scope: scopeOf(bill), stance: st, text: String(note ?? '').slice(0, 300), kind: 'spoken', status: 'pending', cycle: state.cycle, at: now };
-    state.speeches.push(sp);
-  }
   sp.quality = q;
   sp.status = 'scored';
   if (q >= 4) bump(state, sp.seatId, 'influence', q - 3);
   const bill = billOf(state, sp.billId);
   const who = state.seats.find((s) => s.id === sp.seatId);
-  log(state, now, `${who?.studentId ? state.students[who.studentId].name : sp.seatId} ${sp.stance > 0 ? 'for' : 'against'} ${bill.num} (${sp.scope}) scored ${q}`);
+  log(state, now, `${who?.studentId ? state.students[who.studentId].name : sp.seatId} spoke ${sp.stance > 0 ? 'for' : 'against'} ${sp.amendmentId ? `amendment ${sp.amendmentId} to ` : ''}${bill.num}, scored ${q}`);
   return state;
 }
 
-// Utility nudges from scored speeches on a bill in a scope ('committee' | 'floor').
-export function speechNudges(state, billId, scope) {
-  const list = (state.speeches ?? []).filter((x) => x.billId === billId && x.scope === scope && x.status === 'scored');
+// Utility nudges from scored speeches in a scope ('committee' | 'floor'), on the bill itself
+// or, with amendmentId, on one amendment.
+export function speechNudges(state, billId, scope, amendmentId = null) {
+  const list = (state.speeches ?? []).filter((x) => x.billId === billId && x.scope === scope && x.status === 'scored' && (x.amendmentId ?? null) === amendmentId);
   return speechEffects(state.seats, list);
 }
 
@@ -642,7 +647,10 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
   const bill = billOf(state, vote.billId);
   const favors = state.favors[bill.id] ?? {};
   // Speeches argue for or against the bill, so they count on the bill's own votes, not amendments.
-  const speech = vote.kind === 'amendment' ? {} : speechNudges(state, bill.id, vote.members ? 'committee' : 'floor');
+  const scopeNow = vote.members ? 'committee' : 'floor';
+  const speech = vote.kind === 'amendment'
+    ? (vote.amendment.id ? speechNudges(state, bill.id, scopeNow, vote.amendment.id) : {})
+    : speechNudges(state, bill.id, scopeNow);
   const pressure = pressureOn(state, bill);
   const ctx = ctxFor(state, { voteId: vote.id, favors, speech, pressure });
   const base = vote.kind === 'amendment'
