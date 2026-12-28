@@ -1219,7 +1219,7 @@ export function viewFor(state, seatId) {
     amendments: state.amendments ?? [],
     funding: state.funding ?? { status: 'funded', deadlineCycle: null, shutdownSessions: 0, log: [] },
     senate: state.senate ? { majorityParty: state.senate.majorityParty, seats: state.senate.seats, filibuster: state.senate.filibuster, moodShift: senateShift(state) } : null,
-    mood: { president: state.mood?.president ?? 45, majority: state.mood?.majority ?? 0, history: (state.mood?.history ?? []).slice(-12), presidentParty: presidentParty(state) },
+    mood: { president: state.mood?.president ?? 45, majority: state.mood?.majority ?? 0, history: (state.mood?.history ?? []).slice(-12), count: (state.mood?.history ?? []).length, presidentParty: presidentParty(state) },
     // Statement text is public; scores are shown only to their authors.
     speeches: (state.speeches ?? []).map((x) => (x.seatId === seatId ? x : { ...x, quality: null })),
     me: me ? {

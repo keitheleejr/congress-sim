@@ -21,6 +21,7 @@ $('join-form').addEventListener('submit', (e) => {
 });
 $('signout').addEventListener('click', () => { localStorage.removeItem('cs-code'); location.reload(); });
 $('out-close').addEventListener('click', () => $('outcomes').close());
+$('mood-dlg-close').addEventListener('click', () => $('mood-dlg').close());
 $('open-outcomes').addEventListener('click', () => { if (view?.me?.outcomes) { fillOutcomes(view.me.outcomes); $('outcomes').showModal(); } });
 
 async function act(body, okMsg) {
@@ -124,6 +125,7 @@ function renderRest() {
   renderFunding();
   renderOutcomes();
   renderMoodCard();
+  renderMoodAlert(mySeat);
   renderMembers();
   renderScale(me);
   renderBills(mySeat);
@@ -415,7 +417,6 @@ function fillOutcomes(o) {
 
 function renderMoodCard() {
   const md = view.mood ?? {};
-  const last = (md.history ?? []).at(-1);
   const maj = view.majorityParty === 'R' ? 'Republicans' : 'Democrats';
   $('mood-card').innerHTML = `<h2>National mood</h2>
     <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
@@ -423,8 +424,39 @@ function renderMoodCard() {
       <div class="stat"><div class="k">Generic ballot</div><div class="v">${ballotLabel(md.majority ?? 0, view.majorityParty)}</div></div>
     </div>
     ${view.senate ? `<p style="margin:8px 0 0;font-size:14px"><b>Senate:</b> ${view.senate.majorityParty === 'R' ? 'Republicans' : 'Democrats'} hold ${view.senate.seats[view.senate.majorityParty]} seats${view.senate.filibuster ? ', and the filibuster means most bills need 60 votes there' : ', and with no filibuster a simple majority passes bills'}. Bills the Senate can't pass get watered down; bills its majority opposes die there.${view.senate.moodShift ? ` Right now the national mood is nudging senators ${Math.abs(view.senate.moodShift) >= 0.04 ? 'noticeably' : 'slightly'} toward ${view.senate.moodShift > 0 ? 'Republican' : 'Democratic'} positions.` : ''}</p>` : ''}
-    <p class="muted" style="margin:8px 0 0">Generic ballot = which party voters prefer for the House, and by how much. ${maj} hold the majority. The mood on election day shapes the ${view.settings?.electionType === 'general' ? 'general election' : 'midterm'} that ends the game.</p>
-    ${last ? `<p style="margin:8px 0 0;font-size:14px"><b>This week:</b> ${esc(last.title)}${last.text ? ` <span class="muted">${esc(last.text)}</span>` : ''}</p>` : ''}`;
+    <p class="muted" style="margin:8px 0 0">Generic ballot = which party voters prefer for the House, and by how much. ${maj} hold the majority. The mood on election day shapes the ${view.settings?.electionType === 'general' ? 'general election' : 'midterm'} that ends the game.</p>`;
+}
+
+// A pop-up for each national mood shift the student hasn't seen yet.
+function renderMoodAlert(mySeat) {
+  const md = view.mood ?? {};
+  const hist = md.history ?? [];
+  const count = md.count ?? hist.length;
+  if (!count) return;
+  const key = `cs-mood-seen-${code}`;
+  const seen = Number(localStorage.getItem(key));
+  const dlg = $('mood-dlg');
+  if (dlg.open || $('outcomes').open) return; // wait until the cycle summary is closed
+  if (Number.isFinite(seen) && localStorage.getItem(key) !== null && seen >= count) return;
+  const unseen = localStorage.getItem(key) === null ? 1 : Math.min(count - seen, hist.length);
+  const items = hist.slice(-unseen);
+  const first = items[0];
+  const presBefore = first.president - first.dp;
+  const majBefore = first.majority - first.dm;
+  const last = items.at(-1);
+  const presWord = md.presidentParty === 'D' ? 'Democratic' : 'Republican';
+  const arrow = (a, b) => (a === b ? 'unchanged' : `${a} → ${b}`);
+  let home = 0;
+  if (mySeat) for (const h of items) { if (mySeat.party === md.presidentParty) home += Math.round(h.dp / 2); if (mySeat.party === view.majorityParty) home += Math.round(h.dm / 2); }
+  $('mood-dlg-body').innerHTML = `<div class="eyebrow" style="color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase">National mood${items.length > 1 ? ` · ${items.length} updates` : ''}</div>
+    ${items.map((h) => `<h2 id="mood-dlg-title" style="font-size:22px;margin-top:8px">${esc(h.title)}</h2>${h.text ? `<p style="margin:6px 0 0">${esc(h.text)}</p>` : ''}`).join('')}
+    <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:16px">
+      <div class="stat"><div class="k">President's approval (${presWord})</div><div class="v">${last.president}%</div><div class="muted" style="font-size:13px">${presBefore === last.president ? 'unchanged' : `was ${presBefore}% (${deltaSpan(last.president - presBefore)})`}</div></div>
+      <div class="stat"><div class="k">Generic ballot</div><div class="v">${ballotLabel(last.majority, view.majorityParty)}</div><div class="muted" style="font-size:13px">${majBefore === last.majority ? 'unchanged' : `was ${ballotLabel(majBefore, view.majorityParty)}`}</div></div>
+    </div>
+    ${mySeat ? `<p style="margin:14px 0 0">${home ? `Your approval back home: ${deltaSpan(home)}. ${mySeat.party === md.presidentParty ? 'You share the President\'s party, so the President\'s standing rubs off on you. ' : ''}${mySeat.party === view.majorityParty ? 'Your party runs the House, so voters judge you by how it\'s doing.' : ''}` : 'Your approval back home didn\'t move this time.'}</p>` : ''}`;
+  localStorage.setItem(key, String(count));
+  dlg.showModal();
 }
 
 function renderFunding() {
