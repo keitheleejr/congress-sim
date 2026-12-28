@@ -6,6 +6,7 @@ import {
   generateChamber, tallyVote, committeeVote, floorPasses, overridePasses, senateCheck, presidentCheck,
   approvalChange, applyReform, centralizationIndex, runMidterm, mulberry32, clamp, REFORMS,
   CAPITAL_PER_CYCLE, COMMITTEES, DEFAULT_SETTINGS, MAX_STUDENTS, whipProjection, speechEffects,
+  generateSenate, senateOutcome, senateOverride,
 } from '../engine/engine.js';
 
 export class GameError extends Error {
@@ -56,6 +57,9 @@ export function newGame({ seed = 2027, roster = [], settings = {}, districts, no
   s0.presidentApproval = clamp(Math.round(Number(settings.presidentApproval ?? 45)), 20, 80);
   s0.genericBallot = clamp(Math.round(Number(settings.genericBallot ?? 0)), -20, 20);
   s0.electionType = settings.electionType === 'general' ? 'general' : 'midterm';
+  const senateMaj = ['R', 'D'].includes(settings.senateMajorityParty) ? settings.senateMajorityParty : s0.majorityParty;
+  const senateSeats = Math.floor(Number(settings.senateMajoritySeats ?? 53));
+  if (!(senateSeats >= 50 && senateSeats <= 80)) throw new GameError('Senate majority must be between 50 and 80 seats');
   s0.presidentParty = s0.presidentIdeal < 0 ? 'D' : 'R';
   const chamber = generateChamber({ seed, settings: s0, districts });
   if (roster.length > MAX_STUDENTS) throw new GameError(`At most ${MAX_STUDENTS} students`);
@@ -85,6 +89,7 @@ export function newGame({ seed = 2027, roster = [], settings = {}, districts, no
     speeches: [], // committee and floor speeches the instructor scores
     pressures: [], // temporary pushes from events on bills in a committee (see releaseEvent)
     funding: { status: 'funded', deadlineCycle: null, shutdownSessions: 0, log: [] },
+    senate: generateSenate({ seed: seed + 3, majorityParty: senateMaj, majoritySeats: senateSeats, filibuster: settings.filibuster !== false }),
     // National mood: the President's approval (%) and the generic ballot (majority's lead, points).
     mood: { president: s0.presidentApproval ?? 45, majority: s0.genericBallot ?? 0, history: [], usedCards: [] },
     events: [],
@@ -719,20 +724,38 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
     }
   } else if (vote.kind === 'override') {
     applyApproval(state, bill, tally.ballots, 3);
-    bill.stage = passed ? 'law' : 'vetoed-final';
-    bill.history.push({ cycle: state.cycle, text: passed ? `Veto overridden ${tally.yes}-${tally.no}` : `Override failed ${tally.yes}-${tally.no}` });
-    if (passed) enactLaw(state, bill);
+    // An override needs two-thirds of the Senate as well.
+    const sen = passed && state.senate ? senateOverride(bill, state.senate) : { passed };
+    const both = passed && sen.passed;
+    bill.stage = both ? 'law' : 'vetoed-final';
+    bill.history.push({ cycle: state.cycle, text: !passed ? `House override failed ${tally.yes}-${tally.no}` : both ? `Veto overridden: House ${tally.yes}-${tally.no}, and two-thirds of the Senate agreed` : `House overrode ${tally.yes}-${tally.no}, but the Senate fell short of two-thirds` });
+    vote.result.passed = both;
+    if (both) enactLaw(state, bill);
   }
   log(state, now, `Vote ${vote.id} closed: ${tally.yes}-${tally.no}${passed ? ' (passed)' : ' (failed)'}`);
   return state;
 }
 
 function resolveSenateAndPresident(state, bill) {
-  const senate = senateCheck(bill, state.settings);
-  if (senate.outcome === 'amended') {
-    // v1 simplification: the House accepts the Senate version automatically.
-    bill.history.push({ cycle: state.cycle, text: `Senate moderated it to ${senate.position}` });
-    bill.position = senate.position;
+  if (state.senate) {
+    const sen = senateOutcome(bill, state.senate);
+    bill.senate = sen;
+    if (sen.outcome === 'blocked') {
+      bill.stage = 'died';
+      bill.history.push({ cycle: state.cycle, text: 'The Senate majority leader would not bring it up' });
+      return;
+    }
+    if (sen.outcome === 'amended') {
+      // The House accepts the Senate's version automatically.
+      bill.history.push({ cycle: state.cycle, text: `The Senate amended it to ${sen.position} to reach ${sen.needed} votes, then passed it` });
+      bill.position = sen.position;
+    } else bill.history.push({ cycle: state.cycle, text: `Passed the Senate (cleared ${sen.needed} votes)` });
+  } else {
+    const senate = senateCheck(bill, state.settings);
+    if (senate.outcome === 'amended') {
+      bill.history.push({ cycle: state.cycle, text: `Senate moderated it to ${senate.position}` });
+      bill.position = senate.position;
+    }
   }
   const pres = presidentCheck(bill, state.settings);
   if (pres === 'sign') {
@@ -1189,6 +1212,7 @@ export function viewFor(state, seatId) {
     deals: state.deals,
     amendments: state.amendments ?? [],
     funding: state.funding ?? { status: 'funded', deadlineCycle: null, shutdownSessions: 0, log: [] },
+    senate: state.senate ? { majorityParty: state.senate.majorityParty, seats: state.senate.seats, filibuster: state.senate.filibuster } : null,
     mood: { president: state.mood?.president ?? 45, majority: state.mood?.majority ?? 0, history: (state.mood?.history ?? []).slice(-12), presidentParty: presidentParty(state) },
     // Statement text is public; scores are shown only to their authors.
     speeches: (state.speeches ?? []).map((x) => (x.seatId === seatId ? x : { ...x, quality: null })),
@@ -1236,8 +1260,9 @@ export function whipCount(state, billId) {
   });
   const count = (v) => members.filter((m) => m.vote === v).length;
   const need = inCommittee ? Math.floor(pool.length / 2) + 1 : state.settings.passThreshold;
+  const senate = state.senate ? senateOutcome(bill, state.senate) : null;
   return {
-    billId, stage: bill.stage, scope: inCommittee ? 'committee' : 'floor', need,
+    billId, stage: bill.stage, scope: inCommittee ? 'committee' : 'floor', need, senate,
     yes: count('yes'), no: count('no'), students: count('student'),
     leanYes: members.filter((m) => m.vote === 'yes' && !m.firm).length,
     gettable: members.filter((m) => m.vote === 'no' && m.steps <= 5).length,

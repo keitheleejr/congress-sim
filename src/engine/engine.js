@@ -348,6 +348,77 @@ export function senateCheck(bill, settings = DEFAULT_SETTINGS) {
   return { outcome: 'amended', position: round2(clamp(b, lo, hi)) };
 }
 
+// ---------- The Senate ----------
+
+// 100 senators on the -1..+1 scale. Each party clusters around +/-0.45, with a handful of
+// moderates; the majority party holds `majoritySeats`.
+export function generateSenate({ seed = 7, majorityParty = 'R', majoritySeats = 53, filibuster = true } = {}) {
+  const rand = mulberry32(seed);
+  const maj = majorityParty;
+  const min = maj === 'R' ? 'D' : 'R';
+  const n = { [maj]: clamp(Math.floor(majoritySeats), 50, 80), [min]: 0 };
+  n[min] = 100 - n[maj];
+  const members = [];
+  for (const party of ['R', 'D']) {
+    const sign = party === 'R' ? 1 : -1;
+    for (let i = 0; i < n[party]; i++) {
+      const moderate = i < 4; // a few senators from the other party's states
+      const center = moderate ? 0.12 : 0.45;
+      members.push({ party, ideology: round2(clamp(sign * (center + normal(rand, moderate ? 0.06 : 0.13)), -1, 1)) });
+    }
+  }
+  members.sort((a, b) => a.ideology - b.ideology);
+  // 50-50: the Vice President breaks ties, so the President's party organizes it (set by caller).
+  return { majorityParty: maj, seats: { R: n.R, D: n.D }, filibuster: !!filibuster, members };
+}
+
+const senateMedian = (senate, party) => {
+  const xs = senate.members.filter((m) => !party || m.party === party).map((m) => m.ideology);
+  return xs.length ? xs[Math.floor(xs.length / 2)] : 0;
+};
+
+export const SENATE = { blockBand: 0.08 }; // the majority leader blocks bills that move policy this far from the majority
+
+// The range of positions the Senate will pass, from the senators themselves.
+//   filibuster on   between the 41st and 60th senators (60 votes from either side)
+//   filibuster off  between the median senator and the majority party's median
+export function senateWindow(senate) {
+  const xs = senate.members.map((m) => m.ideology);
+  if (senate.filibuster) return [xs[40], xs[59]];
+  const med = xs[50];
+  const party = senateMedian(senate, senate.majorityParty);
+  return [Math.min(med, party), Math.max(med, party)];
+}
+
+// How the Senate handles a House-passed bill.
+//   passed   it sits inside the window (a clean CR always does)
+//   amended  the Senate moves it to the nearest edge of the window
+//   blocked  the Senate majority leader won't bring it up: it moves policy away from the majority
+export function senateOutcome(bill, senate) {
+  const b = bill.position;
+  const q = bill.statusQuo ?? 0;
+  const [lo, hi] = senateWindow(senate);
+  const cleanCr = bill.kind === 'cr' && Math.abs(b - q) < 0.005;
+  let position = b;
+  let outcome = 'passed';
+  if (!cleanCr && (b < lo || b > hi)) {
+    const edge = b < lo ? lo : hi;
+    if (Math.sign(b - q) !== Math.sign(edge - q)) outcome = 'blocked'; // heads away from anything the Senate would pass
+    else if (Math.abs(b - edge) < Math.abs(q - edge) && Math.abs(b - q) < Math.abs(edge - q)) outcome = 'passed'; // a partial step toward the window
+    else { position = round2(edge); outcome = 'amended'; } // too far: cut back to the window's edge
+  }
+  const leader = senateMedian(senate, senate.majorityParty);
+  if (outcome !== 'blocked' && Math.abs(position - leader) - Math.abs(q - leader) > SENATE.blockBand) outcome = 'blocked';
+  return { outcome, position: outcome === 'blocked' ? b : position, window: [round2(lo), round2(hi)], needed: senate.filibuster ? 60 : 51 };
+}
+
+// A veto override needs two-thirds: the bill must sit between the 34th and 67th senators.
+export function senateOverride(bill, senate) {
+  const xs = senate.members.map((m) => m.ideology);
+  const passed = bill.position >= xs[33] && bill.position <= xs[66];
+  return { passed, window: [round2(xs[33]), round2(xs[66])] };
+}
+
 export function presidentCheck(bill, settings = DEFAULT_SETTINGS) {
   const dist = Math.abs(bill.position - settings.presidentIdeal);
   return dist > settings.vetoDistance ? 'veto' : 'sign';

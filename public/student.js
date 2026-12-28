@@ -422,6 +422,7 @@ function renderMoodCard() {
       <div class="stat"><div class="k">President's approval (${md.presidentParty === 'D' ? 'D' : 'R'})</div><div class="v">${md.president ?? '–'}%</div></div>
       <div class="stat"><div class="k">Generic ballot</div><div class="v">${ballotLabel(md.majority ?? 0, view.majorityParty)}</div></div>
     </div>
+    ${view.senate ? `<p style="margin:8px 0 0;font-size:14px"><b>Senate:</b> ${view.senate.majorityParty === 'R' ? 'Republicans' : 'Democrats'} hold ${view.senate.seats[view.senate.majorityParty]} seats${view.senate.filibuster ? ', and the filibuster means most bills need 60 votes there' : ', and with no filibuster a simple majority passes bills'}. Bills the Senate can't pass get watered down; bills its majority opposes die there.</p>` : ''}
     <p class="muted" style="margin:8px 0 0">Generic ballot = which party voters prefer for the House, and by how much. ${maj} hold the majority. The mood on election day shapes the ${view.settings?.electionType === 'general' ? 'general election' : 'midterm'} that ends the game.</p>
     ${last ? `<p style="margin:8px 0 0;font-size:14px"><b>This week:</b> ${esc(last.title)}${last.text ? ` <span class="muted">${esc(last.text)}</span>` : ''}</p>` : ''}`;
 }

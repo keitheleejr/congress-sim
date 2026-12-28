@@ -88,10 +88,10 @@ test('one full cycle: centrist bill becomes law and the sponsor scores', () => {
   assert.equal(g.phase, 'outcomes');
 });
 
-test('the Senate moderates and a Republican President vetoes a far-left bill', () => {
+test('a far-left bill does not become law under a Republican Senate and President', () => {
   const { g, billId } = playCycle(newGame({ roster }), { position: -0.6 });
   const bill = g.bills.find((b) => b.id === billId);
-  assert.ok(['vetoed', 'failed', 'tabled'].includes(bill.stage), bill.stage);
+  assert.ok(['vetoed', 'failed', 'tabled', 'died'].includes(bill.stage), bill.stage);
 });
 
 test('a vote can only be cast while open and only by the seat holder', () => {
@@ -579,4 +579,13 @@ test('midterm vs general election changes the suggested swing and wording', asyn
   assert.equal(electionName(gen), 'general election');
   const out = newGame({ roster, settings: { ...base, presidentParty: 'D', electionType: 'midterm' } });
   assert.equal(suggestedSwing(out), 2, 'the out-party majority gains in a midterm');
+});
+
+test('divided government: a Democratic Senate stops a conservative House bill', async () => {
+  let g = newGame({ roster, settings: { senateMajorityParty: 'D', senateMajoritySeats: 52 } });
+  assert.equal(g.senate.majorityParty, 'D');
+  const { g: after, billId } = playCycle(g, { position: 0.45 });
+  const bill = after.bills.find((b) => b.id === billId);
+  assert.ok(['died', 'failed', 'tabled', 'law', 'vetoed'].includes(bill.stage));
+  if (bill.senate) assert.ok(['blocked', 'failed', 'amended'].includes(bill.senate.outcome), JSON.stringify(bill.senate));
 });

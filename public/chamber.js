@@ -40,6 +40,8 @@ async function refresh() {
   $('cm-pres-k').textContent = `President's approval (${md.presidentParty === 'D' ? 'D' : 'R'})`;
   $('cm-pres').textContent = `${md.president ?? '–'}%`;
   $('cm-maj').textContent = md.majority === undefined ? '–' : ballotLabel(md.majority, majName);
+  const sen = v.senate;
+  $('cm-senate').textContent = sen ? `Senate: ${sen.majorityParty === 'R' ? 'Republicans' : 'Democrats'} ${sen.seats[sen.majorityParty]}-${100 - sen.seats[sen.majorityParty]}${sen.filibuster ? ' · filibuster in place (60 votes)' : ' · no filibuster (51 votes)'}` : '';
   const lastMood = (md.history ?? []).at(-1);
   $('cm-last').textContent = lastMood ? `This week: ${lastMood.title}` : '';
 

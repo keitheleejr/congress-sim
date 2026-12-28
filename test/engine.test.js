@@ -128,3 +128,28 @@ test('an election tie leaves the sitting majority in control', async () => {
   const { chamber: after } = runMidterm({ seats, majorityParty: 'R' }, { swingToMajority: 0 });
   assert.equal(after.majorityParty, 'R');
 });
+
+test('the Senate: window from the senators, amendment to its edge, majority-leader blocking, overrides', async () => {
+  const { generateSenate, senateOutcome, senateOverride, senateWindow } = await import('../src/engine/engine.js');
+  const rSenate = generateSenate({ seed: 3, majorityParty: 'R', majoritySeats: 53, filibuster: true });
+  assert.equal(rSenate.seats.R, 53);
+  const [lo, hi] = senateWindow(rSenate);
+  assert.ok(lo < 0 && hi > 0, `filibuster window spans the center: ${lo}..${hi}`);
+  assert.equal(senateOutcome({ position: 0.1, statusQuo: 0 }, rSenate).outcome, 'passed');
+  const right = senateOutcome({ position: 0.8, statusQuo: 0 }, rSenate);
+  assert.equal(right.outcome, 'amended');
+  assert.ok(Math.abs(right.position - hi) < 0.011);
+  // A liberal bill is blocked by a Republican majority leader.
+  assert.equal(senateOutcome({ position: -0.3, statusQuo: 0 }, rSenate).outcome, 'blocked');
+  // Without the filibuster the window shifts toward the majority.
+  const noFil = generateSenate({ seed: 3, majorityParty: 'R', majoritySeats: 53, filibuster: false });
+  const [lo2, hi2] = senateWindow(noFil);
+  assert.ok(hi2 > hi && lo2 > lo);
+  assert.equal(senateOutcome({ position: 0.4, statusQuo: 0 }, noFil).outcome, 'passed');
+  assert.equal(senateOutcome({ position: 0.05, statusQuo: 0 }, noFil).outcome, 'passed', 'a modest step toward the majority passes as written');
+  assert.equal(senateOutcome({ position: -0.2, statusQuo: 0 }, noFil).outcome, 'blocked');
+  // A clean CR passes; overrides need the two-thirds window.
+  assert.equal(senateOutcome({ position: 0, statusQuo: 0, kind: 'cr' }, rSenate).outcome, 'passed');
+  assert.equal(senateOverride({ position: 0.9, statusQuo: 0 }, rSenate).passed, false);
+  assert.equal(senateOverride({ position: 0.0, statusQuo: -0.5 }, rSenate).passed, true);
+});

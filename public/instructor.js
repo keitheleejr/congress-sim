@@ -53,7 +53,7 @@ function render() {
   if (!state) { $('status').textContent = 'No game yet'; return; }
 
   const pres = state.settings.presidentParty ?? (state.settings.presidentIdeal < 0 ? 'D' : 'R');
-  $('status').textContent = `Cycle ${state.cycle} · ${pub.phaseLabel} · R ${state.seats.filter((s) => s.party === 'R').length}, D ${state.seats.filter((s) => s.party === 'D').length} · ${state.majorityParty === 'R' ? 'Republican' : 'Democratic'} majority · ${pres === 'R' ? 'Republican' : 'Democratic'} President`;
+  $('status').textContent = `Cycle ${state.cycle} · ${pub.phaseLabel} · R ${state.seats.filter((s) => s.party === 'R').length}, D ${state.seats.filter((s) => s.party === 'D').length} · ${state.majorityParty === 'R' ? 'Republican' : 'Democratic'} majority · ${pres === 'R' ? 'Republican' : 'Democratic'} President${state.senate ? ` · Senate ${state.senate.majorityParty} ${state.senate.seats[state.senate.majorityParty]}-${100 - state.senate.seats[state.senate.majorityParty]}${state.senate.filibuster ? '' : ', no filibuster'}` : ''}`;
   const etype = state.settings.electionType ?? 'midterm';
   const ename = etype === 'general' ? 'general election' : 'midterm';
   $('election-title').textContent = etype === 'general' ? 'General election' : 'Midterm election';
@@ -175,6 +175,11 @@ async function renderDeck() {
 }
 
 let whipBill = null;
+function senateLine(s) {
+  if (s.outcome === 'passed') return `passes as written (needs ${s.needed}; the Senate will pass anything from ${fmtPos(s.window[0])} to ${fmtPos(s.window[1])}).`;
+  if (s.outcome === 'amended') return `the Senate cuts it back to ${fmtPos(s.position)} to reach ${s.needed} votes, and the House accepts that version.`;
+  return 'the Senate majority leader won\'t bring it up; it dies there.';
+}
 async function renderWhip() {
   const sel = $('whip-bill');
   const bills = state.bills.filter((b) => b.position !== null && ['committee', 'reported', 'floor', 'vetoed'].includes(b.stage));
@@ -206,6 +211,7 @@ async function renderWhip() {
       <div class="stat"><div class="k">Needed (${w.scope})</div><div class="v">${w.need}</div></div>
     </div>
     <p style="margin:10px 0 0">${short > 0 ? `<b>Short ${short}</b> before counting students.` : short === 0 ? '<b>Exactly enough</b> before students.' : `<b>${-short} to spare</b> before students.`} Projections leave out the last-minute wobble, so call it within two or three votes.</p>
+    ${w.senate ? `<p style="margin:8px 0 0"><b>Senate if it passes the House:</b> ${senateLine(w.senate)}</p>` : ''}
     <p style="margin:8px 0 0"><b>Other-party members already yes (${cross.length}):</b> ${names(cross)}</p>
     <p style="margin:6px 0 0"><b>Sponsor's party voting no (${defect.length}):</b> ${names(defect)}</p>
     <p style="margin:6px 0 0"><b>Soft yes (${soft.length}):</b> ${names(soft)}</p>
@@ -486,7 +492,7 @@ $('new-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const roster = $('roster').value.split('\n').map((s) => s.trim()).filter(Boolean);
   const confirmReplace = $('new-form').dataset.replace === 'true';
-  const settings = { majorityParty: $('maj-party').value, majoritySeats: +$('maj-size').value, presidentParty: $('pres-party').value, presidentApproval: +$('pres-approval').value, genericBallot: +$('generic-ballot').value, electionType: $('election-type').value };
+  const settings = { majorityParty: $('maj-party').value, majoritySeats: +$('maj-size').value, presidentParty: $('pres-party').value, presidentApproval: +$('pres-approval').value, genericBallot: +$('generic-ballot').value, electionType: $('election-type').value, senateMajorityParty: $('sen-party').value, senateMajoritySeats: +$('sen-size').value, filibuster: $('filibuster').value === 'on' };
   api('admin', { method: 'POST', key, body: { type: 'new-game', roster, seed: +$('seed').value || 2027, confirmReplace, settings } })
     .then(() => {
       settingUp = false;
