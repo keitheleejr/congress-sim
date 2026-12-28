@@ -456,6 +456,7 @@ export function runMidterm(chamber, { swingToMajority = -2, seed = 9 } = {}) {
     };
   });
   const counts = seats.reduce((c, x) => ((c[x.party] = (c[x.party] ?? 0) + 1), c), {});
-  const majorityParty = (counts.R ?? 0) > (counts.D ?? 0) ? 'R' : 'D';
+  // In a 50-50 tie the sitting majority keeps control.
+  const majorityParty = (counts.R ?? 0) > (counts.D ?? 0) ? 'R' : (counts.D ?? 0) > (counts.R ?? 0) ? 'D' : chamber.majorityParty;
   return { chamber: { ...chamber, seats, majorityParty, minorityParty: majorityParty === 'R' ? 'D' : 'R' }, results, counts };
 }

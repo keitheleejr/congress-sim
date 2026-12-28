@@ -85,7 +85,7 @@ function render() {
   renderPosts();
   const m = state.midterm;
   $('midterm-result').innerHTML = m
-    ? `<b>Election (cycle ${m.cycle}):</b> R ${m.counts.R ?? 0}, D ${m.counts.D ?? 0}${m.flipped ? ` — majority flipped to ${m.counts.R > m.counts.D ? 'R' : 'D'}` : ' — no change in majority'}. ${m.results.filter((r) => !r.won).length} seats changed hands.<br>
+    ? `<b>Election (cycle ${m.cycle}):</b> R ${m.counts.R ?? 0}, D ${m.counts.D ?? 0}${m.flipped ? ` — majority flipped to ${state.majorityParty}` : (m.counts.R === m.counts.D ? ' — a tie; the sitting majority keeps control' : ' — no change in majority')}. ${m.results.filter((r) => !r.won).length} seats changed hands.<br>
       <b>Students:</b> ${Object.values(state.students).filter((st) => st.election).map((st) => `${esc(st.name)} ${st.election.won ? 'reelected' : '<b style="color:var(--warn)">defeated</b>'} (${Math.round(st.election.odds * 100)}% odds)`).join('; ')}<br>
       <button class="btn small" type="button" id="dl-scores" style="margin-top:8px">Final scores (CSV)</button><br>${(m.changes ?? []).map(esc).join('<br>')}`
     : '';

@@ -120,3 +120,11 @@ test('midterm flips some seats and keeps 100 members', () => {
   assert.ok(results.some((r) => !r.won), 'some incumbents lose');
   assert.ok(results.filter((r) => !r.won).length < 25, 'not a wipeout');
 });
+
+test('an election tie leaves the sitting majority in control', async () => {
+  const { runMidterm } = await import('../src/engine/engine.js');
+  // Build a chamber that is already 50-50 and make everyone win.
+  const seats = chamber.seats.map((s, i) => ({ ...s, party: i < 50 ? 'D' : 'R', approval: 100, lean: i < 50 ? -40 : 40 }));
+  const { chamber: after } = runMidterm({ seats, majorityParty: 'R' }, { swingToMajority: 0 });
+  assert.equal(after.majorityParty, 'R');
+});
