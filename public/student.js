@@ -133,9 +133,7 @@ function renderIntro(mySeat) {
     <p class="muted">${bill ? 'Changes clear the cues already given, so leaders and chairs will need to set them again.' : `${mineCount} of 2 used this cycle.`}</p>
     <form id="iform">
       <label for="bt">Title</label><input id="bt" type="text" maxlength="80" required value="${esc(v.title)}">
-      <label for="bc">Committee</label><select id="bc">
-        <option value="agriculture" ${v.committee === 'agriculture' ? 'selected' : ''}>Agriculture</option>
-        <option value="appropriations" ${v.committee === 'appropriations' ? 'selected' : ''}>Appropriations</option></select>
+      <label for="bc">Committee</label><select id="bc">${Object.entries(COMMITTEE_LABELS).filter(([k]) => k !== 'rules').map(([k, label]) => `<option value="${k}" ${v.committee === k ? 'selected' : ''}>${label}</option>`).join('')}</select>
       <label for="bp">Position: <span id="bpv">${fmtPos(v.position)}</span> <span class="muted">(left −1 to right +1)</span></label>
       <input id="bp" type="range" min="-1" max="1" step="0.05" value="${v.position}">
       <div class="row" style="margin-top:12px">
@@ -255,7 +253,7 @@ function cueControls(bill, mySeat) {
 
 function ruleControls(bill, mySeat) {
   const r = mySeat?.role ?? '';
-  const can = r === 'chair-rules' || (view.rules.speakerControlsRules && r === 'speaker');
+  const can = view.rules.speakerControlsRules && ['speaker', 'majority-leader'].includes(r);
   if (!can || bill.stage !== 'reported') return '';
   return `<div class="row" style="margin-top:6px">${['open', 'structured', 'closed'].map((x) =>
     `<button class="btn small" data-rule="${x}" data-bill="${bill.id}" type="button">${x[0].toUpperCase() + x.slice(1)} rule</button>`).join('')}</div>`;

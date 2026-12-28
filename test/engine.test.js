@@ -13,7 +13,7 @@ test('chamber has 100 seats, exact majority, 30 role seats in order', () => {
   assert.equal(chamber.seats.filter((s) => s.party === 'R').length, 54);
   const roles = chamber.seats.filter((s) => s.role).sort((a, b) => a.roleOrder - b.roleOrder);
   assert.equal(roles.length, 30);
-  assert.deepEqual(roles.slice(0, 9).map((s) => s.role), ['speaker', 'majority-leader', 'minority-leader', 'chair-rules', 'ranking-rules', 'chair-appropriations', 'ranking-appropriations', 'chair-agriculture', 'ranking-agriculture']);
+  assert.deepEqual(roles.slice(0, 9).map((s) => s.role), ['speaker', 'majority-leader', 'minority-leader', 'chair-appropriations', 'ranking-appropriations', 'chair-agriculture', 'ranking-agriculture', 'chair-foreign-affairs', 'ranking-foreign-affairs']);
   // First 14 roles are split between the parties.
   const first14 = roles.slice(0, 14);
   assert.equal(first14.filter((s) => s.party === 'R').length, 8);
@@ -23,7 +23,7 @@ test('chamber has 100 seats, exact majority, 30 role seats in order', () => {
 });
 
 test('every committee has its chair and the right size', () => {
-  for (const [key, size] of [['appropriations', 13], ['rules', 9], ['agriculture', 13]]) {
+  for (const [key, size] of [['appropriations', 13], ['agriculture', 13], ['foreign-affairs', 13]]) {
     const members = chamber.seats.filter((s) => s.committees.includes(key));
     assert.equal(members.length, size, key);
     assert.ok(members.some((s) => s.role === `chair-${key}`), `${key} chair`);

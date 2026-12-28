@@ -25,13 +25,13 @@ export const fmtPos = (p) => (p > 0 ? `+${Number(p).toFixed(2)}` : Number(p).toF
 
 export const ROLE_LABELS = {
   speaker: 'Speaker', 'majority-leader': 'Majority Leader', 'majority-whip': 'Majority Whip',
-  'chair-appropriations': 'Appropriations Chair', 'chair-rules': 'Rules Chair', 'chair-agriculture': 'Agriculture Chair',
+  'chair-appropriations': 'Appropriations Chair', 'chair-rules': 'Rules Chair', 'chair-agriculture': 'Agriculture Chair', 'chair-foreign-affairs': 'Foreign Affairs Chair',
   'minority-leader': 'Minority Leader', 'minority-whip': 'Minority Whip',
-  'ranking-appropriations': 'Ranking Member, Appropriations', 'ranking-agriculture': 'Ranking Member, Agriculture', 'ranking-rules': 'Ranking Member, Rules',
+  'ranking-appropriations': 'Ranking Member, Appropriations', 'ranking-agriculture': 'Ranking Member, Agriculture', 'ranking-rules': 'Ranking Member, Rules', 'ranking-foreign-affairs': 'Ranking Member, Foreign Affairs',
   hardliner: 'Hardline faction', frontliner: 'Frontliner', 'problem-solver': 'Problem Solvers bloc', member: 'Member',
 };
 export const roleLabel = (r) => ROLE_LABELS[r] ?? 'Member';
-export const COMMITTEE_LABELS = { appropriations: 'Appropriations', agriculture: 'Agriculture', rules: 'Rules' };
+export const COMMITTEE_LABELS = { appropriations: 'Appropriations', agriculture: 'Agriculture', 'foreign-affairs': 'Foreign Affairs', rules: 'Rules' };
 export const STAGE_LABELS = {
   committee: 'In committee', reported: 'Reported', floor: 'On the floor', law: 'Law', failed: 'Failed', tabled: 'Tabled',
   vetoed: 'Vetoed', 'vetoed-final': 'Veto sustained', died: 'Died', withdrawn: 'Withdrawn',

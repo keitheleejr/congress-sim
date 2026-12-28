@@ -21,8 +21,7 @@ function playCycle(g, { position = 0.1, studentVote = 'yes' } = {}) {
   const cv = g.votes.at(-1);
   const committeeBallots = Object.fromEntries(cv.members.filter((id) => g.seats.find((s) => s.id === id).controller === 'student').map((id) => [id, 'yes']));
   g = closeVote(g, cv.id, committeeBallots);
-  g = advancePhase(g); // rules
-  g = setRule(g, seatByRole(g, 'chair-rules'), bill.id, 'structured');
+  g = advancePhase(g); // rules: under starting rules the bill already has the default open rule
   g = advancePhase(g); // floor
   g = openVote(g, { billId: bill.id, kind: 'floor' });
   const fv = g.votes.at(-1);
@@ -131,7 +130,7 @@ test('reforms change rules, the index, and unlock bypass', () => {
   g = advancePhase(g);
   g = introduceBill(g, seatByRole(g, 'speaker'), { title: 'Omnibus', committee: 'appropriations', position: 0.1 });
   g = bypassCommittee(g, seatByRole(g, 'speaker'), 'HR1');
-  assert.equal(g.bills[0].stage, 'reported');
+  assert.equal(g.bills[0].stage, 'floor');
 });
 
 test('midterm keeps defeated students in the game', () => {
@@ -257,4 +256,30 @@ test('a midterm with no flip keeps the leaders who won', async () => {
   const sp = g.seats.find((s) => s.role === 'speaker');
   assert.ok(sp, 'there is a Speaker');
   assert.equal(sp.party, g.majorityParty);
+});
+
+test('rules are automatic until the Speaker controls the Rules Committee', () => {
+  let g = advancePhase(newGame({ roster }));
+  const speaker = seatByRole(g, 'speaker');
+  const chair = seatByRole(g, 'chair-foreign-affairs');
+  g = introduceBill(g, chair, { title: 'Tariff relief', committee: 'foreign-affairs', position: 0.1 });
+  g = setCue(g, chair, 'HR1', 1);
+  g = advancePhase(g);
+  g = openVote(g, { billId: 'HR1', kind: 'committee' });
+  g = closeVote(g, 'V1', { [chair]: 'yes' });
+  assert.equal(g.bills[0].stage, 'floor');
+  assert.equal(g.bills[0].rule, 'open');
+  assert.throws(() => setRule(g, speaker, 'HR1', 'closed'), /default rule/);
+  // After the reform, reported bills wait for leadership to pick a rule.
+  g = adoptReform(g, 'speaker-names-rules');
+  g = advancePhase(advancePhase(advancePhase(advancePhase(g)))); // rules, floor, outcomes, next cycle intro
+  g = introduceBill(g, chair, { title: 'Sanctions', committee: 'foreign-affairs', position: 0.1 });
+  g = setCue(g, speaker, 'HR2', 1);
+  g = advancePhase(g);
+  g = openVote(g, { billId: 'HR2', kind: 'committee' });
+  g = closeVote(g, 'V2', { [chair]: 'yes' });
+  assert.equal(g.bills[1].stage, 'reported');
+  assert.throws(() => setRule(g, chair, 'HR2', 'closed'), /Speaker and Majority Leader/);
+  g = setRule(g, seatByRole(g, 'majority-leader'), 'HR2', 'closed');
+  assert.equal(g.bills[1].rule, 'closed');
 });

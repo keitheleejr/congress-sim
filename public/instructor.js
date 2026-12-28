@@ -6,7 +6,7 @@ let state = null;
 let pub = null;
 let settingUp = false; // true while the 'new game' form replaces a running game
 
-const NEXT = { setup: 'Start cycle 1: introduction', introduction: 'Go to committee markup', committee: 'Go to Rules and whipping', rules: 'Go to the floor', floor: 'Go to outcomes', outcomes: 'Start the next cycle' };
+const NEXT = { setup: 'Start cycle 1: introduction', introduction: 'Go to committee markup', committee: 'Go to rules and whipping', rules: 'Go to the floor', floor: 'Go to outcomes', outcomes: 'Start the next cycle' };
 // Only a field someone is typing in or choosing from blocks a redraw; a clicked button does not.
 const inUse = (el) => { const a = document.activeElement; return !!a && el.contains(a) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(a.tagName) && a.type !== 'file'; };
 
@@ -84,8 +84,8 @@ function render() {
 }
 
 const POSTS = {
-  maj: ['speaker', 'majority-leader', 'chair-rules', 'chair-appropriations', 'chair-agriculture'],
-  min: ['minority-leader', 'ranking-rules', 'ranking-appropriations', 'ranking-agriculture'],
+  maj: ['speaker', 'majority-leader', 'chair-appropriations', 'chair-agriculture', 'chair-foreign-affairs'],
+  min: ['minority-leader', 'ranking-appropriations', 'ranking-agriculture', 'ranking-foreign-affairs'],
 };
 
 function renderPosts() {

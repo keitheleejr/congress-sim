@@ -62,9 +62,8 @@ test('a full cycle over HTTP, with simultaneous bill introductions', async () =>
   const mine = (await c.state(chair.joinCode)).data;
   assert.equal(mine.myBallot, 'yes');
   assert.equal((await c.admin({ type: 'close-vote', voteId: v1 })).status, 200);
-  assert.equal((await c.state()).data.bills[2].stage, 'reported');
+  assert.equal((await c.state()).data.bills[2].stage, 'floor'); // default open rule under starting rules
   await c.admin({ type: 'advance' }); // rules
-  await c.admin({ type: 'rule', billId, rule: 'open' });
   await c.admin({ type: 'advance' }); // floor
   assert.equal((await c.admin({ type: 'open-vote', billId, kind: 'floor' })).status, 200);
   const v2 = (await c.state()).data.votes.at(-1).id;

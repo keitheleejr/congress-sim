@@ -17,7 +17,7 @@ export const PHASE_LABELS = {
   setup: 'Setup',
   introduction: 'Session 1: introduction',
   committee: 'Session 1: committee markup',
-  rules: 'Session 2: Rules and whipping',
+  rules: 'Session 2: rules and whipping',
   floor: 'Session 3: floor',
   outcomes: 'Session 4: outcomes',
 };
@@ -186,7 +186,7 @@ export function introduceBill(state0, seatId, { title, committee, position, proj
   const state = clone(state0);
   if (state.phase !== 'introduction') throw new GameError('Bills can be introduced only in Session 1');
   const seat = seatOf(state, seatId);
-  if (!COMMITTEES[committee] || committee === 'rules') throw new GameError('Pick Appropriations or Agriculture');
+  if (!COMMITTEES[committee]) throw new GameError('Pick Appropriations, Agriculture or Foreign Affairs');
   const mine = state.bills.filter((b) => b.sponsor === seatId && b.cycle === state.cycle && b.stage !== 'withdrawn').length;
   if (mine >= BILLS_PER_MEMBER_PER_CYCLE) throw new GameError(`Limit is ${BILLS_PER_MEMBER_PER_CYCLE} bills per cycle`);
   const t = String(title ?? '').trim().slice(0, 80);
@@ -231,7 +231,7 @@ export function editBill(state0, seatId, billId, { title, committee, position },
     bill.title = t;
   }
   if (committee !== undefined) {
-    if (!COMMITTEES[committee] || committee === 'rules') throw new GameError('Pick Appropriations or Agriculture');
+    if (!COMMITTEES[committee]) throw new GameError('Pick Appropriations, Agriculture or Foreign Affairs');
     bill.committee = committee;
     bill.statusQuo = state.settings.statusQuo?.[committee] ?? 0;
   }
@@ -284,12 +284,21 @@ export function setCue(state0, seatId, billId, cue) {
   return state;
 }
 
+// A reported bill heads to the floor. Before the Speaker controls the Rules Committee it
+// gets the default rule at once; after, it waits for leadership to choose one.
+function reportToFloor(state, bill) {
+  if (state.rules.speakerControlsRules) { bill.stage = 'reported'; return; }
+  bill.rule = state.rules.defaultRule;
+  bill.stage = 'floor';
+  bill.history.push({ cycle: state.cycle, text: `${bill.rule} rule (default)` });
+}
+
 export function setRule(state0, seatId, billId, rule) {
   const state = clone(state0);
   const seat = seatId === 'instructor' ? null : seatOf(state, seatId);
   const bill = billOf(state, billId);
-  const allowed = state.rules.speakerControlsRules ? ['speaker', 'chair-rules'] : ['chair-rules'];
-  if (seat && !allowed.includes(seat.role)) throw new GameError('Only the Rules Committee sets rules', 403);
+  if (seat && !state.rules.speakerControlsRules) throw new GameError('Under the current rules every bill gets the default rule automatically. Leaders choose rules only after the Speaker controls the Rules Committee.', 403);
+  if (seat && !['speaker', 'majority-leader'].includes(seat.role)) throw new GameError('Only the Speaker and Majority Leader set rules', 403);
   if (!['open', 'structured', 'closed'].includes(rule)) throw new GameError('Rule must be open, structured or closed');
   if (bill.stage !== 'reported') throw new GameError('Only reported bills get a rule');
   bill.rule = rule;
@@ -306,8 +315,8 @@ export function bypassCommittee(state0, seatId, billId) {
   if (!['speaker', 'majority-leader'].includes(seat.role)) throw new GameError('Only majority leaders can bypass committee', 403);
   const bill = billOf(state, billId);
   if (bill.stage !== 'committee') throw new GameError('Bill is not in committee');
-  bill.stage = 'reported';
   bill.history.push({ cycle: state.cycle, text: 'Leadership bypassed committee' });
+  reportToFloor(state, bill);
   return state;
 }
 
@@ -397,8 +406,8 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
   vote.result.passed = passed;
 
   if (vote.kind === 'committee') {
-    bill.stage = passed ? 'reported' : 'tabled';
     bill.history.push({ cycle: state.cycle, text: passed ? `Reported ${tally.yes}-${tally.no}` : `Tabled ${tally.yes}-${tally.no}` });
+    if (passed) reportToFloor(state, bill); else bill.stage = 'tabled';
     if (passed) bump(state, roleSeat(state, `chair-${bill.committee}`), 'influence', 3);
   } else if (vote.kind === 'amendment') {
     if (passed) {
@@ -613,7 +622,7 @@ const titleOf = (role) => TITLES[role] ?? role;
 export function assignRole(state0, seatId, role, now = 0) {
   const state = clone(state0);
   const seat = seatOf(state, seatId);
-  const valid = ['member', 'hardliner', 'frontliner', 'problem-solver', ...MAJ_ROLES, ...MIN_ROLES, 'ranking-rules', 'chair-rules'];
+  const valid = ['member', 'hardliner', 'frontliner', 'problem-solver', ...MAJ_ROLES, ...MIN_ROLES];
   if (!valid.includes(role)) throw new GameError('Unknown role');
   if (MAJ_ROLES.has(role) && seat.party !== state.majorityParty) throw new GameError('That post belongs to the majority party');
   if (MIN_ROLES.has(role) && seat.party === state.majorityParty) throw new GameError('That post belongs to the minority party');

@@ -107,12 +107,12 @@ export const ROLE_ORDER = [
   { role: 'speaker', party: 'maj', pick: 'safe' },
   { role: 'majority-leader', party: 'maj', pick: 'safe' },
   { role: 'minority-leader', party: 'min', pick: 'safe' },
-  { role: 'chair-rules', party: 'maj', pick: 'safe', committee: 'rules' },
-  { role: 'ranking-rules', party: 'min', pick: 'safe', committee: 'rules' },
   { role: 'chair-appropriations', party: 'maj', pick: 'safe', committee: 'appropriations' },
   { role: 'ranking-appropriations', party: 'min', pick: 'safe', committee: 'appropriations' },
   { role: 'chair-agriculture', party: 'maj', pick: 'safe', committee: 'agriculture' },
   { role: 'ranking-agriculture', party: 'min', pick: 'safe', committee: 'agriculture' },
+  { role: 'chair-foreign-affairs', party: 'maj', pick: 'safe', committee: 'foreign-affairs' },
+  { role: 'ranking-foreign-affairs', party: 'min', pick: 'safe', committee: 'foreign-affairs' },
   { role: 'frontliner', party: 'maj', pick: 'vulnerable' },
   { role: 'frontliner', party: 'min', pick: 'vulnerable' },
   { role: 'hardliner', party: 'maj', pick: 'extreme' },
@@ -132,9 +132,11 @@ export const MAX_STUDENTS = ROLE_ORDER.length;
 export const DEFAULT_ROLES = ROLE_ORDER; // kept for older imports
 
 export const COMMITTEES = {
+  // There is no student-run Rules Committee: until the Speaker controls it (a reform),
+  // every reported bill gets the default rule automatically.
   appropriations: { name: 'Appropriations', size: 13 },
-  rules: { name: 'Rules', size: 9 },
   agriculture: { name: 'Agriculture', size: 13 },
+  'foreign-affairs': { name: 'Foreign Affairs', size: 13 },
 };
 
 // ---------- Chamber ----------
@@ -204,7 +206,7 @@ export function generateChamber({ seed = 2027, settings = DEFAULT_SETTINGS, role
 
   // Fill committees: chair/ranking student, then party ratio from bots.
   for (const [key, c] of Object.entries(COMMITTEES)) {
-    const majCount = Math.ceil(c.size * (s.majoritySeats / s.seats)) + (key === 'rules' ? 2 : 0);
+    const majCount = Math.ceil(c.size * (s.majoritySeats / s.seats));
     const members = seats.filter((x) => x.committees.includes(key));
     const need = { [maj]: majCount, [min]: c.size - majCount };
     for (const m of members) need[m.party]--;
@@ -336,12 +338,12 @@ export const CAPITAL_PER_CYCLE = {
   speaker: 10,
   'majority-leader': 8,
   'chair-appropriations': 6,
-  'chair-rules': 6,
+  'chair-foreign-affairs': 6,
   'chair-agriculture': 6,
   'minority-leader': 8,
   'ranking-appropriations': 4,
   'ranking-agriculture': 4,
-  'ranking-rules': 4,
+  'ranking-foreign-affairs': 4,
   default: 2,
 };
 
@@ -352,7 +354,7 @@ export const CAPITAL_PER_CYCLE = {
 export const REFORMS = {
   'caucus-chairs': { label: 'Caucus elects chairs', apply: (r) => ({ ...r, chairSelection: 'caucus' }), centralization: 10 },
   'chair-term-limits': { label: 'Term limits for chairs', apply: (r) => ({ ...r, chairTermLimits: true }), centralization: 5 },
-  'speaker-names-rules': { label: 'Speaker names Rules Committee members', apply: (r) => ({ ...r, speakerControlsRules: true, cueSource: 'leader' }), centralization: 20 },
+  'speaker-names-rules': { label: 'Speaker controls the Rules Committee (leaders choose each bill\'s rule)', apply: (r) => ({ ...r, speakerControlsRules: true, cueSource: 'leader' }), centralization: 20 },
   'closed-rules-default': { label: 'Closed or structured rules by default', apply: (r) => ({ ...r, defaultRule: 'structured' }), centralization: 15 },
   'open-rules-default': { label: 'Open rules by default', apply: (r) => ({ ...r, defaultRule: 'open' }), centralization: -15 },
   'leadership-bypass': { label: 'Leadership may bypass committee', apply: (r) => ({ ...r, leadershipBypass: true, cueSource: 'leader' }), centralization: 20 },
