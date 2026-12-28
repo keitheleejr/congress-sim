@@ -458,7 +458,7 @@ test('the event deck deals national and targeted cards with real effects', async
   // Targeted random cards always include at least one student.
   const hurricane = deckCard('hurricane');
   const targets = resolveTargets(g, hurricane);
-  assert.equal(targets.length, 6);
+  assert.equal(targets.length, 20);
   assert.ok(targets.some((id) => g.seats.find((s) => s.id === id).studentId));
   const before = Object.fromEntries(targets.map((id) => [id, g.seats.find((s) => s.id === id).approval]));
   g = releaseEvent(g, cardToEvent(g, hurricane));
