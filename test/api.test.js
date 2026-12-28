@@ -100,3 +100,20 @@ test('students cannot see the whip count', async () => {
   const r = await handle(new Request('http://x/api/whip?bill=HR1', { headers: { 'x-join-code': code } }), { store, env });
   assert.equal(r.status, 404);
 });
+
+test('instructor files a bill for a bot, scored, straight to the floor', async () => {
+  const store = memoryStore();
+  const c = client(store);
+  await c.admin({ type: 'new-game', roster });
+  await c.admin({ type: 'advance' });
+  const st = (await c.adminGet('state')).data;
+  const speaker = st.seats.find((s) => s.role === 'speaker');
+  const r = await c.admin({ type: 'introduce', sponsor: speaker.id, startAt: 'floor', bill: { title: 'Leadership trade bill', committee: 'foreign-affairs', description: 'From the Speaker.', position: 0.3 } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const b = (await c.state()).data.bills.at(-1);
+  assert.equal(b.sponsor, speaker.id);
+  assert.equal(b.position, 0.3);
+  assert.equal(b.stage, 'floor');
+  const student = st.seats.find((s) => s.studentId);
+  assert.equal((await c.admin({ type: 'introduce', sponsor: student.id, bill: { title: 'x', committee: 'agriculture' } })).status, 400);
+});

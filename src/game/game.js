@@ -509,6 +509,19 @@ export function setRule(state0, seatId, billId, rule) {
   return state;
 }
 
+// Instructor: send a bill still in committee straight to the floor (the default rule, or
+// leadership's choice once the Speaker controls the Rules Committee).
+export function sendToFloor(state0, billId, now = 0) {
+  const state = clone(state0);
+  const bill = billOf(state, billId);
+  if (bill.stage !== 'committee') throw new GameError('Only a bill in committee can be sent to the floor');
+  if (bill.position === null || bill.position === undefined) throw new GameError(`Score ${bill.num} first`);
+  bill.history.push({ cycle: state.cycle, text: 'Sent to the floor by the instructor' });
+  reportToFloor(state, bill);
+  log(state, now, `${bill.num} sent to the floor`);
+  return state;
+}
+
 // Leadership bypass: straight to the floor, skipping committee.
 export function bypassCommittee(state0, seatId, billId) {
   const state = clone(state0);

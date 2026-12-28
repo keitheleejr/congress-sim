@@ -65,6 +65,7 @@ function render() {
   renderDeck();
   renderRoster();
   renderBills();
+  renderBotForm();
 
   // Reforms
   if (!inUse($('reform'))) {
@@ -315,6 +316,19 @@ function renderRoster() {
   }));
 }
 
+function renderBotForm() {
+  const form = $('bot-form');
+  if (inUse(form)) return;
+  const keep = $('bb-sponsor').value;
+  const posts = ['speaker', 'majority-leader', 'minority-leader', 'chair-appropriations', 'ranking-appropriations', 'chair-agriculture', 'ranking-agriculture', 'chair-foreign-affairs', 'ranking-foreign-affairs'];
+  const bots = state.seats.filter((s) => s.controller !== 'student' && !s.studentId);
+  const leaders = posts.map((r) => bots.find((s) => s.role === r)).filter(Boolean);
+  const rest = bots.filter((s) => !leaders.includes(s)).sort((a, b) => a.ideology - b.ideology);
+  $('bb-sponsor').innerHTML = `<optgroup label="Leaders and committee posts">${leaders.map((s) => `<option value="${s.id}">${esc(roleLabel(s.role))} · ${esc(s.districtName)} (${s.party})</option>`).join('')}</optgroup>
+    <optgroup label="Other members">${rest.map((s) => `<option value="${s.id}">${esc(s.districtName)} (${s.party}) · ${fmtPos(s.ideology)}</option>`).join('')}</optgroup>`;
+  if (keep) $('bb-sponsor').value = keep;
+}
+
 function renderBills() {
   const t = $('bills');
   if (inUse(t)) return;
@@ -348,6 +362,7 @@ function renderBills() {
       <td style="min-width:190px">${b.stage === 'committee' ? `
         <div class="row" style="flex-wrap:nowrap"><input type="number" min="-1" max="1" step="0.05" id="score-${b.id}" value="${b.position ?? ''}" placeholder="−1 to +1" aria-label="Score for ${esc(b.num)}" style="width:90px;min-height:34px">
         <button class="btn small ${b.position === null ? 'primary' : ''}" type="button" data-score="${b.id}">${b.position === null ? 'Score' : 'Rescore'}</button></div>
+        ${b.position !== null ? `<button class="btn small" type="button" data-floor="${b.id}" style="margin-top:6px">Send to floor</button>` : ''}
         <div class="muted">−1 liberal · +1 conservative · status quo ${fmtPos(sq(b))}</div>`
         : fmtPos(b.position)}</td>
       <td>${cueCell(b)}</td>
@@ -355,6 +370,9 @@ function renderBills() {
   t.querySelectorAll('[data-cue-bill]').forEach((sel) => (sel.onchange = () =>
     admin({ type: 'cue-override', billId: sel.dataset.cueBill, kind, party: sel.dataset.cueParty, cue: sel.value === 'auto' ? null : +sel.value }, 'Cue updated')));
   t.querySelectorAll('[data-rule]').forEach((b) => (b.onclick = () => admin({ type: 'rule', billId: b.dataset.bill, rule: b.dataset.rule }, 'Rule set')));
+  t.querySelectorAll('[data-floor]').forEach((b) => (b.onclick = () => {
+    if (confirm('Skip committee and send this bill to the floor?')) admin({ type: 'send-to-floor', billId: b.dataset.floor }, 'Sent to the floor');
+  }));
   t.querySelectorAll('[data-score]').forEach((b) => (b.onclick = () => {
     const v = $(`score-${b.dataset.score}`).value;
     if (v === '') return toast('Enter a score from -1 to +1', true);
@@ -385,6 +403,23 @@ $('ar-go').onclick = () => {
   const who = $('ar-seat').selectedOptions[0]?.textContent.split(' · ')[0];
   if (confirm(`Make ${who} the ${post}?`)) admin({ type: 'assign-role', seatId: $('ar-seat').value, role: $('ar-post').value }, 'Post assigned');
 };
+const syncBotKind = () => {
+  const k = $('bb-kind').value;
+  $('bb-cr-wrap').classList.toggle('hidden', k !== 'cr');
+  if (k !== 'regular') $('bb-committee').value = 'appropriations';
+  $('bb-committee').disabled = k !== 'regular';
+  $('bb-pos').placeholder = k === 'cr' ? 'status quo' : '';
+};
+$('bb-kind').onchange = syncBotKind; syncBotKind();
+$('bot-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const pos = $('bb-pos').value;
+  const bill = { title: $('bb-title').value, committee: $('bb-committee').value, description: $('bb-desc').value, kind: $('bb-kind').value, crCycles: +$('bb-cr').value, position: pos === '' ? null : +pos };
+  if ($('bb-start').value === 'floor' && bill.position === null && bill.kind !== 'cr') return toast('Give the bill a score to send it straight to the floor', true);
+  api('admin', { method: 'POST', key, body: { type: 'introduce', sponsor: $('bb-sponsor').value, startAt: $('bb-start').value, bill } })
+    .then(() => { toast('Bill filed'); $('bot-form').reset(); syncBotKind(); document.activeElement?.blur(); refresh(); })
+    .catch((err) => toast(err.message, true));
+});
 $('deal').onclick = () => { if (confirm('Deal one national and one targeted event now?')) admin({ type: 'deal' }, 'Events dealt'); };
 $('fund-set').onclick = () => admin({ type: 'funding-deadline', cycle: +$('fund-cycle').value }, 'Deadline set');
 $('fund-clear').onclick = () => admin({ type: 'funding-deadline', cycle: null }, 'Deadline cleared');

@@ -120,6 +120,23 @@
       <section class="card">
         <div class="between"><h2>Bills</h2><span class="muted">Score each new bill before markup</span></div>
         <div class="scroll"><table id="bills"></table></div>
+        <details id="bot-bill" style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">File a bill for a bot</summary>
+          <form id="bot-form">
+            <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+              <div><label for="bb-sponsor">Sponsor</label><select id="bb-sponsor"></select></div>
+              <div><label for="bb-kind">Type</label><select id="bb-kind"><option value="regular">Regular bill</option><option value="cr">Continuing resolution</option><option value="appropriations">Full-year appropriations</option></select></div>
+              <div><label for="bb-committee">Committee</label><select id="bb-committee"><option value="agriculture">Agriculture</option><option value="foreign-affairs">Foreign Affairs</option><option value="appropriations">Appropriations</option></select></div>
+              <div id="bb-cr-wrap" class="hidden"><label for="bb-cr">CR length</label><select id="bb-cr"><option value="1">1 cycle</option><option value="2">2 cycles</option><option value="3">3 cycles</option></select></div>
+            </div>
+            <label for="bb-title">Title</label><input id="bb-title" type="text" maxlength="80" required>
+            <label for="bb-desc">What it does</label><textarea id="bb-desc" style="min-height:90px"></textarea>
+            <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+              <div><label for="bb-pos">Score <span class="muted">(−1 to +1; blank to score later)</span></label><input id="bb-pos" type="number" min="-1" max="1" step="0.05"></div>
+              <div><label for="bb-start">Starts</label><select id="bb-start"><option value="committee">In committee</option><option value="floor">On the floor (skips committee)</option></select></div>
+            </div>
+            <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">File bill</button></div>
+          </form>
+        </details>
       </section>
       <section class="card" id="whip-panel">
         <div class="between"><h2>Whip count <span class="muted" style="font-size:13px;font-weight:400">only you see this</span></h2>

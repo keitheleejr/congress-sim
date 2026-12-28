@@ -190,8 +190,14 @@ export async function handle(req, { store, env, now = Date.now() }) {
             case 'introduce': {
               // Instructor files a bill for a bot (for example, a leadership CR from the Appropriations chair).
               const sponsor = body.sponsor ?? state.seats.find((s) => s.role === 'chair-appropriations')?.id;
-              return G.introduceBill(state, sponsor, { ...body.bill, force: true }, now);
+              const seat = state.seats.find((s) => s.id === sponsor);
+              if (!seat) throw new G.GameError('Pick a sponsor');
+              if (seat.controller === 'student') throw new G.GameError('Students file their own bills; pick a bot sponsor');
+              let next = G.introduceBill(state, sponsor, { ...body.bill, force: true }, now);
+              if (body.startAt === 'floor') next = G.sendToFloor(next, next.bills.at(-1).id, now);
+              return next;
             }
+            case 'send-to-floor': return G.sendToFloor(state, body.billId, now);
             case 'cue-override': return G.overrideCue(state, body.billId, body.kind, body.party, body.cue);
             case 'autopilot': return G.setAutopilot(state, body.seatId, body.on);
             case 'add-student': return G.addStudent(state, body.name, now);
