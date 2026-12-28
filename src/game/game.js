@@ -181,10 +181,12 @@ export function advancePhase(state0, now = 0) {
   checkFunding(state, state.phase, now);
   if (state.phase === 'setup') {
     state.phase = 'introduction';
+    snapshotCycle(state);
   } else if (state.phase === 'outcomes') {
     endCycle(state);
     state.cycle += 1;
     state.phase = 'introduction';
+    snapshotCycle(state);
   } else {
     state.phase = PHASES[PHASES.indexOf(state.phase) + 1];
   }
@@ -366,7 +368,7 @@ export function scoreSpeech(state0, { speechId, quality }, now = 0) {
   if (![1, 2, 3, 4, 5].includes(q)) throw new GameError('Score the speech from 1 to 5');
   sp.quality = q;
   sp.status = 'scored';
-  if (q >= 4) bump(state, sp.seatId, 'influence', q - 3);
+  if (q >= 4) bump(state, sp.seatId, 'influence', q - 3, `speech scored ${q}`);
   const bill = billOf(state, sp.billId);
   const who = state.seats.find((s) => s.id === sp.seatId);
   log(state, now, `${who?.studentId ? state.students[who.studentId].name : sp.seatId} spoke ${sp.stance > 0 ? 'for' : 'against'} ${sp.amendmentId ? `amendment ${sp.amendmentId} to ` : ''}${bill.num}, scored ${q}`);
@@ -546,6 +548,7 @@ export function spendCapital(state0, seatId, { billId, targetSeat, steps = 1 }) 
   const cost = target.price * n;
   if (state.capital[seatId] < cost) throw new GameError(`That costs ${cost} capital; you have ${state.capital[seatId]}`);
   state.capital[seatId] -= cost;
+  note(state, seatId, 'capital', -cost, `Leaned on ${target.districtName} (${target.party}) for ${billOf(state, billId).num}, ${n} step${n > 1 ? 's' : ''}`);
   state.favors[billId] ??= {};
   state.favors[billId][targetSeat] = (state.favors[billId][targetSeat] ?? 0) + n;
   return state;
@@ -686,11 +689,11 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
   if (vote.kind === 'committee') {
     bill.history.push({ cycle: state.cycle, text: passed ? `Reported ${tally.yes}-${tally.no}` : `Tabled ${tally.yes}-${tally.no}` });
     if (passed) reportToFloor(state, bill); else { bill.stage = 'tabled'; lapseAmendments(state, bill, 'committee'); }
-    if (passed) { bump(state, roleSeat(state, `chair-${bill.committee}`), 'influence', 3); bump(state, bill.sponsor, 'influence', 3); }
+    if (passed) { bump(state, roleSeat(state, `chair-${bill.committee}`), 'influence', 3, `${bill.num} reported`); bump(state, bill.sponsor, 'influence', 3, `your ${bill.num} cleared committee`); }
   } else if (vote.kind === 'amendment') {
     if (passed) {
       bill.position = Math.round(vote.amendment.position * 100) / 100;
-      if (vote.amendment.author) { bump(state, vote.amendment.author, 'policy', 8); bump(state, vote.amendment.author, 'influence', 4); }
+      if (vote.amendment.author) { bump(state, vote.amendment.author, 'policy', 8, `your amendment to ${bill.num} was adopted`); bump(state, vote.amendment.author, 'influence', 4, `your amendment to ${bill.num} was adopted`); }
     }
     bill.history.push({ cycle: state.cycle, text: `Amendment to ${vote.amendment.position} ${passed ? 'adopted' : 'rejected'} ${tally.yes}-${tally.no}` });
     const am = vote.amendment.id && state.amendments.find((x) => x.id === vote.amendment.id);
@@ -705,7 +708,7 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
       bill.history.push({ cycle: state.cycle, text: `Failed on the floor ${tally.yes}-${tally.no}` });
     } else {
       bill.history.push({ cycle: state.cycle, text: `Passed the House ${tally.yes}-${tally.no}` });
-      bump(state, bill.sponsor, 'influence', 4);
+      bump(state, bill.sponsor, 'influence', 4, `your ${bill.num} passed the House`);
       resolveSenateAndPresident(state, bill);
       creditLeaders(state, bill, tally);
     }
@@ -738,8 +741,8 @@ function resolveSenateAndPresident(state, bill) {
 }
 
 function enactLaw(state, bill) {
-  bump(state, bill.sponsor, 'policy', 20);
-  bump(state, bill.sponsor, 'influence', 5);
+  bump(state, bill.sponsor, 'policy', 20, `your ${bill.num} became law`);
+  bump(state, bill.sponsor, 'influence', 5, `your ${bill.num} became law`);
   // A CR keeps current funding; everything else moves the committee's status quo.
   if (bill.kind !== 'cr') state.settings.statusQuo = { ...(state.settings.statusQuo ?? {}), [bill.committee]: bill.position };
   if (bill.kind === 'cr' || bill.kind === 'appropriations') fundGovernment(state, bill);
@@ -792,7 +795,9 @@ function checkFunding(state, leavingPhase, now) {
     f.shutdownSessions += 1;
     for (const seat of state.seats) {
       const hit = seat.party === state.majorityParty ? SHUTDOWN_PENALTY.majority : SHUTDOWN_PENALTY.minority;
+      const b = seat.approval;
       seat.approval = clamp(seat.approval - hit, 0, 100);
+      note(state, seat.id, 'approval', seat.approval - b, 'Government shutdown');
     }
     state.publicApproval = clamp(state.publicApproval - SHUTDOWN_PENALTY.publicApproval, 0, 100);
   }
@@ -806,20 +811,75 @@ function creditLeaders(state, bill, tally) {
   }
   // Problem Solvers score when a bill passes with votes from both parties.
   const bothParties = Object.values(tally.byParty).every((p) => p.yes > 0);
-  if (bothParties) for (const s of state.seats.filter((x) => x.role === 'problem-solver')) bump(state, s.id, 'influence', 3);
+  if (bothParties) for (const s of state.seats.filter((x) => x.role === 'problem-solver')) bump(state, s.id, 'influence', 3, `${bill.num} passed with votes from both parties`);
 }
 
 function applyApproval(state, bill, ballots, visibility) {
   for (const seat of state.seats) {
     const v = ballots[seat.id];
+    const before = seat.approval;
     seat.approval = clamp(seat.approval + approvalChange(seat, bill, v, visibility), 0, 100);
+    note(state, seat.id, 'approval', seat.approval - before, `Voted ${v} on ${bill.num} ${bill.title} (${seat.approval >= before ? 'matched' : 'went against'} your district)`);
   }
 }
 
+// ---------- Cycle ledger (what changed for each student, for the outcomes summary) ----------
+
+function note(state, seatId, kind, amount, reason) {
+  if (!amount) return;
+  const seat = state.seats.find((s) => s.id === seatId);
+  if (!seat?.studentId) return;
+  (state.ledger ??= []).push({ cycle: state.cycle, seatId, kind, amount, reason });
+}
+
+function snapshotCycle(state) {
+  state.cycleStart = {
+    cycle: state.cycle,
+    seats: Object.fromEntries(state.seats.filter((s) => s.studentId).map((s) => [s.id, {
+      approval: s.approval,
+      capital: state.capital[s.id],
+      scores: { ...state.scores[s.id] },
+      total: scoreFor(state, s.id).total,
+    }])),
+  };
+}
+
+// The outcomes summary a student sees at the end of a cycle.
+export function cycleSummary(state, seatId) {
+  const seat = state.seats.find((s) => s.id === seatId);
+  if (!seat) return null;
+  const c = state.cycle;
+  const start = state.cycleStart?.cycle === c ? state.cycleStart.seats[seatId] : null;
+  const mine = (state.ledger ?? []).filter((x) => x.cycle === c && x.seatId === seatId);
+  const now = scoreFor(state, seatId);
+  const bills = state.bills.filter((b) => b.cycle === c);
+  const billName = (id) => { const b = state.bills.find((x) => x.id === id); return b ? `${b.num} ${b.title}` : id; };
+  const sponsorName = (b) => { const sp = state.seats.find((x) => x.id === b.sponsor); return sp?.studentId ? state.students[sp.studentId].name : sp ? `${sp.districtName} (${sp.party})` : ''; };
+  const floorVotes = state.votes.filter((v) => v.cycle === c && v.status === 'closed' && !v.members);
+  return {
+    cycle: c,
+    approval: { start: start?.approval ?? null, now: seat.approval, items: mine.filter((x) => x.kind === 'approval') },
+    capital: { start: start?.capital ?? null, now: state.capital[seatId], items: mine.filter((x) => x.kind === 'capital'), nextIncome: CAPITAL_PER_CYCLE[seat.role] ?? CAPITAL_PER_CYCLE.default },
+    score: { start: start ? { ...start.scores, reelection: start.approval, total: start.total } : null, now: { ...now.goals, total: now.total }, weights: now.weights, items: mine.filter((x) => x.kind === 'score') },
+    myBills: bills.filter((b) => b.sponsor === seatId).map((b) => ({ num: b.num, title: b.title, stage: b.stage, position: b.position, last: b.history.at(-1)?.text })),
+    myAmendments: (state.amendments ?? []).filter((a) => a.cycle === c && a.author === seatId).map((a) => ({ bill: billName(a.billId), note: a.note, status: a.status })),
+    mySpeeches: (state.speeches ?? []).filter((x) => x.cycle === c && x.seatId === seatId && x.status === 'scored').map((x) => ({ target: billName(x.billId), amendment: !!x.amendmentId, stance: x.stance, quality: x.quality })),
+    myVotes: floorVotes.map((v) => ({ bill: billName(v.billId), kind: v.kind, vote: v.result.ballots[seatId] ?? null, passed: v.result.passed, tally: `${v.result.yes}-${v.result.no}` })),
+    laws: bills.filter((b) => b.stage === 'law').map((b) => ({ num: b.num, title: b.title, sponsor: sponsorName(b) })),
+    failed: bills.filter((b) => ['failed', 'tabled', 'vetoed', 'vetoed-final'].includes(b.stage)).map((b) => ({ num: b.num, title: b.title, stage: b.stage })),
+    events: state.events.filter((e) => e.cycle === c && (!e.private || e.targets?.includes(seatId))).map((e) => ({ title: e.title, hitMe: !!e.targets?.includes(seatId) })),
+    reforms: state.log.filter((l) => l.cycle === c && l.text.startsWith('Reform adopted')).map((l) => l.text.replace('Reform adopted: ', '')),
+    funding: state.funding ?? null,
+  };
+}
+
 const roleSeat = (state, role) => state.seats.find((s) => s.role === role)?.id ?? null;
-function bump(state, seatId, key, n) {
+const BUMP_REASONS = { policy: 'Good policy', influence: 'Influence' };
+function bump(state, seatId, key, n, reason) {
   if (!seatId) return;
-  state.scores[seatId][key] = clamp(state.scores[seatId][key] + n, 0, 100);
+  const before = state.scores[seatId][key];
+  state.scores[seatId][key] = clamp(before + n, 0, 100);
+  note(state, seatId, 'score', state.scores[seatId][key] - before, `${BUMP_REASONS[key]}: ${reason ?? ''}`.trim());
 }
 
 // ---------- Instructor tools ----------
@@ -850,13 +910,13 @@ export function releaseEvent(state0, card, now = 0) {
   const state = clone(state0);
   for (const id of card.targets ?? []) {
     const seat = seatOf(state, id);
-    if (card.approval) seat.approval = clamp(seat.approval + card.approval, 0, 100);
-    if (card.capital) state.capital[id] += card.capital;
+    if (card.approval) { const b = seat.approval; seat.approval = clamp(seat.approval + card.approval, 0, 100); note(state, id, 'approval', seat.approval - b, `Event: ${card.title}`); }
+    if (card.capital) { state.capital[id] += card.capital; note(state, id, 'capital', card.capital, `Event: ${card.title}`); }
   }
   if (card.partyApproval) {
     for (const seat of state.seats) {
       const d = seat.party === state.majorityParty ? card.partyApproval.majority : card.partyApproval.minority;
-      if (d) seat.approval = clamp(seat.approval + d, 0, 100);
+      if (d) { const b = seat.approval; seat.approval = clamp(seat.approval + d, 0, 100); note(state, seat.id, 'approval', seat.approval - b, `Event: ${card.title}`); }
     }
   }
   if (card.publicApproval) state.publicApproval = clamp(state.publicApproval + card.publicApproval, 0, 100);
@@ -1077,6 +1137,7 @@ export function viewFor(state, seatId) {
       loyalty: me.loyalty,
       vulnerability: me.vulnerability,
       favors: Object.fromEntries(Object.entries(state.favors).map(([b, f]) => [b, f])),
+      outcomes: state.phase === 'outcomes' ? cycleSummary(state, me.id) : null,
     } : null,
   };
 }

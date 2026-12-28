@@ -20,6 +20,8 @@ $('join-form').addEventListener('submit', (e) => {
   join($('code').value.trim()).catch((err) => toast(err.message, true));
 });
 $('signout').addEventListener('click', () => { localStorage.removeItem('cs-code'); location.reload(); });
+$('out-close').addEventListener('click', () => $('outcomes').close());
+$('open-outcomes').addEventListener('click', () => { if (view?.me?.outcomes) { fillOutcomes(view.me.outcomes); $('outcomes').showModal(); } });
 
 async function act(body, okMsg) {
   try {
@@ -73,7 +75,7 @@ function render() {
 
   // Weights (cycle 1 only, until set)
   const wc = $('weights-card');
-  if (me && !me.weights && view.cycle === 1) {
+  if (me && !me.weights && view.cycle === 1 && ['setup', 'introduction'].includes(view.phase)) {
     wc.classList.remove('hidden');
     if (inUse(wc)) return renderRest();
     wc.innerHTML = `<h2>Choose your career strategy</h2>
@@ -114,6 +116,7 @@ function renderRest() {
   renderSpend();
   renderVote(mySeat);
   renderFunding();
+  renderOutcomes();
   renderMembers();
   renderScale(me);
   renderBills(mySeat);
@@ -346,6 +349,60 @@ function renderMembers() {
     const st = $('st');
     if (st) { st.value = spendTarget; $('spend-card').scrollIntoView({ behavior: 'smooth', block: 'center' }); st.focus(); }
   }));
+}
+
+const signed = (n) => (n > 0 ? `+${n}` : `${n}`).replace('-', '−');
+const deltaSpan = (n) => `<span class="${n > 0 ? 'delta-up' : n < 0 ? 'delta-down' : 'muted'}">${n === 0 ? '±0' : signed(n)}</span>`;
+
+function renderOutcomes() {
+  const o = view.me?.outcomes;
+  $('open-outcomes').classList.toggle('hidden', !o);
+  if (!o) return;
+  const key = `cs-outcomes-${code}-${o.cycle}`;
+  const dlg = $('outcomes');
+  if (!dlg.open && !localStorage.getItem(key)) { fillOutcomes(o); dlg.showModal(); localStorage.setItem(key, '1'); }
+}
+
+function fillOutcomes(o) {
+  const STAGE = STAGE_LABELS;
+  const aStart = o.approval.start, cStart = o.capital.start, sStart = o.score.start;
+  const stat = (k, start, now, extra = '') => `<div class="out-stat"><div class="k">${k}</div><div class="v">${now}</div><div class="muted">${start === null ? '' : `${deltaSpan(now - start)} from ${start}`}${extra}</div></div>`;
+  const items = (list, unit = '') => list.length ? `<ul class="out-list">${list.map((x) => `<li>${deltaSpan(x.amount)}${unit} ${esc(x.reason)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:4px 0 0">No changes.</p>';
+  const goal = (k, label) => `<li>${label}: ${sStart ? `${sStart[k]} → ` : ''}<b>${o.score.now[k]}</b> <span class="muted">(× ${o.score.weights[k]})</span></li>`;
+  const voteWord = (v) => (v === 'yes' ? 'Yes' : v === 'no' ? 'No' : v === 'present' ? 'Present' : 'Did not vote');
+  $('out-body').innerHTML = `
+    <h2 id="out-title" style="font-size:22px">Cycle ${o.cycle} outcomes</h2>
+    <p class="muted" style="margin:4px 0 0">What happened to you and the House this cycle.</p>
+    <div class="out-grid">
+      ${stat('District approval', aStart, o.approval.now)}
+      ${stat('Capital', cStart, o.capital.now, ` · +${o.capital.nextIncome} next cycle`)}
+      ${stat('Weighted score', sStart ? sStart.total : null, o.score.now.total, ' of 1,000')}
+    </div>
+
+    <h3 style="margin-top:20px">Your district approval</h3>${items(o.approval.items)}
+    <h3 style="margin-top:16px">Your capital</h3>${items(o.capital.items)}
+    <h3 style="margin-top:16px">Your score</h3>
+    <ul class="out-list">${goal('reelection', 'Reelection (district approval)')}${goal('policy', 'Good policy')}${goal('influence', 'Influence')}</ul>
+    ${o.score.items.length ? items(o.score.items) : ''}
+
+    <h3 style="margin-top:16px">Your bills, amendments and speeches</h3>
+    ${o.myBills.length || o.myAmendments.length || o.mySpeeches.length ? `<ul class="out-list">
+      ${o.myBills.map((b) => `<li><b>${esc(b.num)}</b> ${esc(b.title)}: ${STAGE[b.stage] ?? b.stage}${b.last ? ` <span class="muted">(${esc(b.last)})</span>` : ''}</li>`).join('')}
+      ${o.myAmendments.map((a) => `<li>Amendment to ${esc(a.bill)}, “${esc(a.note)}”: ${a.status}</li>`).join('')}
+      ${o.mySpeeches.map((x) => `<li>Spoke ${x.stance > 0 ? 'for' : 'against'} ${x.amendment ? 'an amendment to ' : ''}${esc(x.target)}: scored ${x.quality} of 5</li>`).join('')}
+    </ul>` : '<p class="muted" style="margin:4px 0 0">You didn\'t file a bill, offer an amendment or speak this cycle.</p>'}
+
+    <h3 style="margin-top:16px">Your floor votes</h3>
+    ${o.myVotes.length ? `<ul class="out-list">${o.myVotes.map((v) => `<li>${esc(v.bill)}${v.kind !== 'floor' ? ` (${v.kind})` : ''}: you voted <b>${voteWord(v.vote)}</b>; ${v.passed ? 'passed' : 'failed'} ${v.tally}</li>`).join('')}</ul>` : '<p class="muted" style="margin:4px 0 0">No floor votes this cycle.</p>'}
+
+    <h3 style="margin-top:16px">The House this cycle</h3>
+    <ul class="out-list">
+      <li><b>${o.laws.length}</b> law${o.laws.length === 1 ? '' : 's'} passed${o.laws.length ? `: ${o.laws.map((l) => `${esc(l.num)} ${esc(l.title)} (${esc(l.sponsor)})`).join('; ')}` : ''}</li>
+      ${o.failed.length ? `<li>Stopped: ${o.failed.map((b) => `${esc(b.num)} ${esc(b.title)} (${STAGE[b.stage] ?? b.stage})`).join('; ')}</li>` : ''}
+      ${o.reforms.length ? `<li>Rules changed: ${o.reforms.map(esc).join('; ')}</li>` : ''}
+      ${o.events.length ? `<li>Events: ${o.events.map((e) => `${esc(e.title)}${e.hitMe ? ' <b>(hit your district)</b>' : ''}`).join('; ')}</li>` : ''}
+      ${o.funding?.status === 'shutdown' ? `<li><b>The government is shut down</b> (${o.funding.shutdownSessions} session${o.funding.shutdownSessions === 1 ? '' : 's'} so far).</li>` : o.funding?.deadlineCycle ? `<li>Government funded through the cycle ${o.funding.deadlineCycle} floor session.</li>` : ''}
+    </ul>`;
 }
 
 function renderFunding() {

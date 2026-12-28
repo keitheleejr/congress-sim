@@ -518,3 +518,20 @@ test('a Democratic majority with a Republican President', () => {
   assert.equal(g.seats.find((s) => s.studentId === 'st1').party, 'D');
   assert.throws(() => newGame({ roster, settings: { majoritySeats: 50 } }), /between 51 and 80/);
 });
+
+test('outcomes summary itemizes approval, capital and score for the cycle', async () => {
+  const { cycleSummary } = await import('../src/game/game.js');
+  let { g, billId } = playCycle(newGame({ roster }));
+  const st = Object.values(g.students)[0];
+  const sum = cycleSummary(g, st.seatId);
+  assert.equal(sum.cycle, 1);
+  assert.equal(typeof sum.approval.start, 'number');
+  const net = sum.approval.items.reduce((a, x) => a + x.amount, 0);
+  assert.equal(sum.approval.start + net, sum.approval.now, 'ledger explains the change');
+  assert.ok(sum.myVotes.length >= 1);
+  assert.ok(Array.isArray(sum.laws));
+  // The view carries it only during outcomes.
+  assert.ok(viewFor(g, st.seatId).me.outcomes);
+  g = advancePhase(g);
+  assert.equal(viewFor(g, st.seatId).me.outcomes, null);
+});
