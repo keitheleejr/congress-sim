@@ -49,7 +49,7 @@ test('week-1 roster changes: add, remove, move', () => {
   let g = newGame({ roster });
   g = addStudent(g, 'Oz'); // 15th student takes the 15th role
   const oz = Object.values(g.students).find((s) => s.name === 'Oz');
-  assert.equal(g.seats.find((s) => s.id === oz.seatId).role, 'majority-whip');
+  assert.equal(g.seats.find((s) => s.id === oz.seatId).role, 'problem-solver');
   const codes = Object.values(g.students).map((s) => s.joinCode);
   assert.equal(new Set(codes).size, codes.length);
   // A student drops: their seat goes to a bot, the others keep their codes.
@@ -65,7 +65,7 @@ test('week-1 roster changes: add, remove, move', () => {
   // The next add fills the lowest open role again.
   g = addStudent(g, 'Pat');
   const pat = Object.values(g.students).find((s) => s.name === 'Pat');
-  assert.equal(g.seats.find((s) => s.id === pat.seatId).role, 'majority-whip');
+  assert.equal(g.seats.find((s) => s.id === pat.seatId).role, 'problem-solver');
   assert.throws(() => moveStudent(g, pat.id, benSeat), /already has a student/);
 });
 
@@ -213,4 +213,48 @@ test('sponsor can revise or withdraw a bill only before markup', async () => {
   g = advancePhase(g);
   assert.throws(() => editBill(g, id, 'HR1', { position: 0 }), /before markup/);
   assert.throws(() => withdrawBill(g, id, 'HR1'), /before markup/);
+});
+
+test('a midterm that flips the House reorganizes leadership and committees', async () => {
+  const { organizeHouse, assignRole, holdMidterm: hm } = await import('../src/game/game.js');
+  let g = newGame({ roster });
+  const before = Object.fromEntries(g.seats.filter((s) => s.role).map((s) => [s.role + s.id, s]));
+  const minLeader = g.seats.find((s) => s.role === 'minority-leader');
+  const minWhip = g.seats.find((s) => s.role === 'minority-whip');
+  const speaker = g.seats.find((s) => s.role === 'speaker');
+  const apChair = g.seats.find((s) => s.role === 'chair-appropriations');
+  const apRank = g.seats.find((s) => s.role === 'ranking-appropriations');
+  // Flip the party of 10 majority bot seats to force a new majority, then organize.
+  const oldMaj = g.majorityParty;
+  let flipped = 0;
+  for (const s of g.seats) if (flipped < 10 && s.party === oldMaj && !s.role) { s.party = oldMaj === 'R' ? 'D' : 'R'; flipped++; }
+  g.majorityParty = g.majorityParty === 'R' ? 'D' : 'R';
+  g.minorityParty = oldMaj;
+  const changes = organizeHouse(g, oldMaj);
+  const role = (id) => g.seats.find((s) => s.id === id).role;
+  assert.equal(role(minLeader.id), 'speaker', changes.join('; '));
+  assert.equal(role(minWhip.id), 'majority-leader');
+  assert.equal(role(speaker.id), 'minority-leader');
+  assert.equal(role(apChair.id), 'ranking-appropriations');
+  assert.equal(role(apRank.id), 'chair-appropriations');
+  assert.ok(changes.some((c) => /Majority Whip is vacant/.test(c)));
+  // Committee ratios follow the new majority.
+  const ap = g.seats.filter((s) => s.committees.includes('appropriations'));
+  assert.equal(ap.length, 13);
+  assert.ok(ap.filter((s) => s.party === g.majorityParty).length > ap.length / 2);
+  // Instructor fills the vacancy; majority-only posts are refused for the minority.
+  const newMajBot = g.seats.find((s) => s.party === g.majorityParty && !s.role);
+  g = assignRole(g, newMajBot.id, 'majority-whip');
+  assert.equal(g.seats.find((s) => s.id === newMajBot.id).role, 'majority-whip');
+  const minSeat = g.seats.find((s) => s.party !== g.majorityParty && !s.role);
+  assert.throws(() => assignRole(g, minSeat.id, 'speaker'), /majority party/);
+});
+
+test('a midterm with no flip keeps the leaders who won', async () => {
+  let g = newGame({ roster });
+  g = holdMidterm(g, { swingToMajority: 6 });
+  if (g.midterm.flipped) return; // random; covered above
+  const sp = g.seats.find((s) => s.role === 'speaker');
+  assert.ok(sp, 'there is a Speaker');
+  assert.equal(sp.party, g.majorityParty);
 });

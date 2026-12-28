@@ -514,6 +514,7 @@ export function holdMidterm(state0, { swingToMajority = -2 } = {}, now = 0) {
     { seats: state.seats, majorityParty: state.majorityParty },
     { swingToMajority, seed: state.seed + state.cycle },
   );
+  const oldMajority = state.majorityParty;
   state.seats = chamber.seats;
   state.majorityParty = chamber.majorityParty;
   state.minorityParty = chamber.minorityParty;
@@ -523,8 +524,109 @@ export function holdMidterm(state0, { swingToMajority = -2 } = {}, now = 0) {
     const st = state.students[seat.formerStudentId];
     if (st) { st.seatId = null; st.newRole = 'lobbyist'; st.lostSeat = r.seat; }
   }
-  state.midterm = { cycle: state.cycle, results, counts, swingToMajority };
-  log(state, now, `Midterm held: R ${counts.R ?? 0}, D ${counts.D ?? 0}`);
+  const changes = organizeHouse(state, oldMajority);
+  state.midterm = { cycle: state.cycle, results, counts, swingToMajority, flipped: oldMajority !== state.majorityParty, changes };
+  log(state, now, `Midterm held: R ${counts.R ?? 0}, D ${counts.D ?? 0}${oldMajority !== state.majorityParty ? ` — majority flips to ${state.majorityParty}` : ''}`);
+  for (const c of changes) log(state, now, c);
+  return state;
+}
+
+// ---------- Organizing a new Congress ----------
+
+const LEADERSHIP = { maj: ['speaker', 'majority-leader', 'majority-whip'], min: ['minority-leader', 'minority-whip'] };
+const MAJ_ROLES = new Set([...LEADERSHIP.maj, ...Object.keys(COMMITTEES).map((c) => `chair-${c}`)]);
+const MIN_ROLES = new Set([...LEADERSHIP.min, ...Object.keys(COMMITTEES).map((c) => `ranking-${c}`)]);
+const describe = (state, seat) => (seat.studentId ? state.students[seat.studentId].name : `${seat.districtName} (bot)`);
+
+// After an election: each party keeps its leaders in rank order under the titles that fit
+// its new status (a minority leader whose party wins becomes Speaker), chairs and ranking
+// members trade places if the majority flipped, leaders who lost are replaced by the next
+// in line, and committee party ratios are rebalanced. Returns a list of what changed.
+export function organizeHouse(state, oldMajority) {
+  const changes = [];
+  const newMajority = state.majorityParty;
+  for (const party of ['R', 'D']) {
+    const was = party === oldMajority ? 'maj' : 'min';
+    const now = party === newMajority ? 'maj' : 'min';
+    // Survivors who held a leadership post in this party, in rank order.
+    const holders = LEADERSHIP[was]
+      .map((role) => state.seats.find((s) => s.role === role && s.party === party))
+      .filter(Boolean);
+    for (const h of holders) h.role = null;
+    LEADERSHIP[now].forEach((title, i) => {
+      const h = holders[i];
+      if (!h) { changes.push(`${titleOf(title)} is vacant until the instructor assigns it`); return; }
+      h.role = title;
+      changes.push(`${describe(state, h)} is now ${titleOf(title)}`);
+    });
+    for (const extra of holders.slice(LEADERSHIP[now].length)) {
+      extra.role = 'member';
+      changes.push(`${describe(state, extra)} leaves leadership`);
+    }
+  }
+  for (const c of Object.keys(COMMITTEES)) {
+    const chair = state.seats.find((s) => s.role === `chair-${c}`);
+    const ranking = state.seats.find((s) => s.role === `ranking-${c}`);
+    if (chair && chair.party !== newMajority) { chair.role = `ranking-${c}`; changes.push(`${describe(state, chair)} becomes ranking member, ${COMMITTEES[c].name}`); }
+    if (ranking && ranking.party === newMajority) { ranking.role = `chair-${c}`; changes.push(`${describe(state, ranking)} becomes chair, ${COMMITTEES[c].name}`); }
+    if (!state.seats.some((s) => s.role === `chair-${c}`)) changes.push(`${COMMITTEES[c].name} chair is vacant until the instructor assigns it`);
+    rebalanceCommittee(state, c);
+  }
+  return changes;
+}
+
+function rebalanceCommittee(state, key) {
+  const c = COMMITTEES[key];
+  const maj = state.majorityParty;
+  const min = maj === 'R' ? 'D' : 'R';
+  const majCount = Math.ceil(c.size * (state.settings.majoritySeats / state.settings.seats)) + (key === 'rules' ? 2 : 0);
+  const want = { [maj]: majCount, [min]: c.size - majCount };
+  const rand = mulberry32(state.seed + state.cycle * 101 + key.length);
+  for (const party of [maj, min]) {
+    const members = state.seats.filter((s) => s.committees.includes(key) && s.party === party);
+    // Too many: drop bot members without a post on this committee.
+    let extra = members.length - want[party];
+    for (const m of members.filter((x) => !x.studentId && !x.role?.endsWith(`-${key}`))) {
+      if (extra <= 0) break;
+      m.committees = m.committees.filter((k) => k !== key);
+      extra--;
+    }
+    // Too few: add bots of that party.
+    let short = want[party] - members.length;
+    const pool = state.seats.filter((x) => x.party === party && !x.committees.includes(key) && !x.studentId);
+    while (short > 0 && pool.length) {
+      pool.splice(Math.floor(rand() * pool.length), 1)[0].committees.push(key);
+      short--;
+    }
+  }
+  // Post-holders always sit on their committee.
+  for (const s of state.seats) if (s.role?.endsWith(`-${key}`) && !s.committees.includes(key)) s.committees.push(key);
+}
+
+const TITLES = {
+  speaker: 'Speaker', 'majority-leader': 'Majority Leader', 'majority-whip': 'Majority Whip',
+  'minority-leader': 'Minority Leader', 'minority-whip': 'Minority Whip',
+};
+const titleOf = (role) => TITLES[role] ?? role;
+
+// Instructor: give a post to a seat (party leadership elections, filling a vacancy).
+// The post's current holder, if any, becomes a rank-and-file member.
+export function assignRole(state0, seatId, role, now = 0) {
+  const state = clone(state0);
+  const seat = seatOf(state, seatId);
+  const valid = ['member', 'hardliner', 'frontliner', 'problem-solver', ...MAJ_ROLES, ...MIN_ROLES, 'ranking-rules', 'chair-rules'];
+  if (!valid.includes(role)) throw new GameError('Unknown role');
+  if (MAJ_ROLES.has(role) && seat.party !== state.majorityParty) throw new GameError('That post belongs to the majority party');
+  if (MIN_ROLES.has(role) && seat.party === state.majorityParty) throw new GameError('That post belongs to the minority party');
+  const unique = MAJ_ROLES.has(role) || MIN_ROLES.has(role);
+  if (unique) {
+    const current = state.seats.find((s) => s.role === role && s.id !== seatId);
+    if (current) current.role = 'member';
+  }
+  seat.role = role;
+  const committee = role.match(/^(?:chair|ranking)-(.+)$/)?.[1];
+  if (committee && !seat.committees.includes(committee)) seat.committees.push(committee);
+  log(state, now, `${describe(state, seat)} assigned ${titleOf(role)}`);
   return state;
 }
 

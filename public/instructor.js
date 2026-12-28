@@ -74,7 +74,39 @@ function render() {
     $('ev-targets').innerHTML = sorted.map((s) => `<option value="${s.id}">${esc(seatLabel(s))}</option>`).join('');
   }
 
+  renderPosts();
+  const m = state.midterm;
+  $('midterm-result').innerHTML = m
+    ? `<b>Midterm (cycle ${m.cycle}):</b> R ${m.counts.R ?? 0}, D ${m.counts.D ?? 0}${m.flipped ? ` — majority flipped to ${m.counts.R > m.counts.D ? 'R' : 'D'}` : ' — no change in majority'}. ${m.results.filter((r) => !r.won).length} seats changed hands.<br>${(m.changes ?? []).map(esc).join('<br>')}`
+    : '';
+
   $('log').innerHTML = [...state.log].reverse().slice(0, 60).map((l) => `<div>Cycle ${l.cycle}: ${esc(l.text)}</div>`).join('');
+}
+
+const POSTS = {
+  maj: ['speaker', 'majority-leader', 'majority-whip', 'chair-rules', 'chair-appropriations', 'chair-agriculture'],
+  min: ['minority-leader', 'minority-whip', 'ranking-rules', 'ranking-appropriations', 'ranking-agriculture'],
+};
+
+function renderPosts() {
+  const card = $('ar-post').closest('.card');
+  const holder = (role) => state.seats.find((s) => s.role === role);
+  const vacant = [...POSTS.maj, ...POSTS.min].filter((r) => !holder(r));
+  $('vacancies').innerHTML = vacant.length ? `<b>Vacant:</b> ${vacant.map((r) => esc(roleLabel(r))).join(', ')}` : 'Every leadership and committee post is filled.';
+  if (inUse(card)) return;
+  const all = [...POSTS.maj, ...POSTS.min];
+  $('ar-post').innerHTML = all.map((r) => {
+    const h = holder(r);
+    return `<option value="${r}">${esc(roleLabel(r))} — ${h ? esc(seatLabel(h)) : 'vacant'}</option>`;
+  }).join('');
+  fillSeatChoices();
+}
+
+function fillSeatChoices() {
+  const role = $('ar-post').value;
+  const party = POSTS.maj.includes(role) ? state.majorityParty : state.majorityParty === 'R' ? 'D' : 'R';
+  const seats = state.seats.filter((s) => s.party === party).sort((a, b) => (b.studentId ? 1 : 0) - (a.studentId ? 1 : 0) || Math.abs(b.lean) - Math.abs(a.lean));
+  $('ar-seat').innerHTML = seats.map((s) => `<option value="${s.id}">${esc(seatLabel(s))}${s.role ? ` · ${esc(roleLabel(s.role))}` : ''}</option>`).join('');
 }
 
 function renderVotePanel() {
@@ -176,6 +208,12 @@ $('advance').onclick = () => admin({ type: 'advance' }, 'Phase advanced');
 $('adopt').onclick = () => {
   const label = $('reform').selectedOptions[0]?.textContent;
   if (confirm(`Adopt "${label}"? This changes how members vote from now on.`)) admin({ type: 'reform', reformId: $('reform').value }, 'Reform adopted');
+};
+$('ar-post').onchange = () => fillSeatChoices();
+$('ar-go').onclick = () => {
+  const post = $('ar-post').selectedOptions[0]?.textContent.split(' — ')[0];
+  const who = $('ar-seat').selectedOptions[0]?.textContent.split(' · ')[0];
+  if (confirm(`Make ${who} the ${post}?`)) admin({ type: 'assign-role', seatId: $('ar-seat').value, role: $('ar-post').value }, 'Post assigned');
 };
 $('midterm').onclick = () => {
   if (confirm('Hold the midterm now? Seats may change hands, and defeated students lose their seats.')) admin({ type: 'midterm', swingToMajority: +$('swing').value }, 'Midterm held');

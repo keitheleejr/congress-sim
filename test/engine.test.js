@@ -13,7 +13,10 @@ test('chamber has 100 seats, exact majority, 30 role seats in order', () => {
   assert.equal(chamber.seats.filter((s) => s.party === 'R').length, 54);
   const roles = chamber.seats.filter((s) => s.role).sort((a, b) => a.roleOrder - b.roleOrder);
   assert.equal(roles.length, 30);
-  assert.equal(roles[0].role, 'speaker');
+  assert.deepEqual(roles.slice(0, 9).map((s) => s.role), ['speaker', 'majority-leader', 'minority-leader', 'majority-whip', 'minority-whip', 'chair-rules', 'ranking-rules', 'chair-appropriations', 'ranking-appropriations']);
+  // First 14 roles are split between the parties.
+  const first14 = roles.slice(0, 14);
+  assert.equal(first14.filter((s) => s.party === 'R').length, 8);
   assert.equal(new Set(chamber.seats.map((s) => s.id)).size, 100);
 });
 
@@ -29,8 +32,11 @@ test('frontliners sit in vulnerable seats, hardliners at the extreme', () => {
   const front = chamber.seats.filter((s) => s.role === 'frontliner');
   for (const s of front) assert.ok(s.vulnerability > 0.5, `frontliner vulnerability ${s.vulnerability}`);
   const hard = chamber.seats.filter((s) => s.role === 'hardliner');
-  const rMean = chamber.seats.filter((s) => s.party === 'R').reduce((a, s) => a + s.ideology, 0) / 54;
-  for (const s of hard) assert.ok(s.ideology > rMean, 'hardliner right of party mean');
+  const mean = (p) => { const xs = chamber.seats.filter((s) => s.party === p); return xs.reduce((a, s) => a + s.ideology, 0) / xs.length; };
+  for (const s of hard) {
+    const sign = s.party === 'R' ? 1 : -1;
+    assert.ok(sign * s.ideology > sign * mean(s.party), 'hardliner more extreme than party mean');
+  }
 });
 
 test('votes are deterministic for the same vote id', () => {

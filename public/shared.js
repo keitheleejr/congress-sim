@@ -27,7 +27,7 @@ export const ROLE_LABELS = {
   speaker: 'Speaker', 'majority-leader': 'Majority Leader', 'majority-whip': 'Majority Whip',
   'chair-appropriations': 'Appropriations Chair', 'chair-rules': 'Rules Chair', 'chair-agriculture': 'Agriculture Chair',
   'minority-leader': 'Minority Leader', 'minority-whip': 'Minority Whip',
-  'ranking-appropriations': 'Ranking Member, Appropriations', 'ranking-agriculture': 'Ranking Member, Agriculture',
+  'ranking-appropriations': 'Ranking Member, Appropriations', 'ranking-agriculture': 'Ranking Member, Agriculture', 'ranking-rules': 'Ranking Member, Rules',
   hardliner: 'Hardline faction', frontliner: 'Frontliner', 'problem-solver': 'Problem Solvers bloc', member: 'Member',
 };
 export const roleLabel = (r) => ROLE_LABELS[r] ?? 'Member';

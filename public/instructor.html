@@ -29,7 +29,7 @@
   <div class="wrap" id="no-game" style="display:none">
     <section class="card" style="flex:1 1 520px;max-width:640px">
       <h2>Set up the game</h2>
-      <p class="muted">One name per line. Names fill roles in order: Speaker, Majority Leader, Appropriations Chair, Rules Chair, Agriculture Chair, two hardliners, a majority frontliner, Minority Leader, Minority Whip, Appropriations ranking member, a minority frontliner, then two Problem Solvers. Students 15 to 30 add more roles. You can add, remove or move students later.</p>
+      <p class="muted">One name per line. Names fill roles in order, alternating parties: Speaker, Majority Leader, Minority Leader, Majority Whip, Minority Whip, Rules Chair, Rules ranking member, Appropriations Chair, Appropriations ranking member, Agriculture Chair, Agriculture ranking member, a frontliner from each party, then a majority hardliner (14). Students 15 to 30 add Problem Solvers, more hardliners and frontliners, then rank-and-file members. You can add, remove or move students later.</p>
       <form id="new-form">
         <label for="roster">Roster</label>
         <textarea id="roster" placeholder="Ava Jones&#10;Ben Smith"></textarea>
@@ -75,10 +75,20 @@
       </section>
 
       <section class="card">
+        <h2>Assign a post</h2>
+        <p class="muted">For party leadership elections or filling a vacancy. Whoever holds the post now becomes a rank-and-file member.</p>
+        <label for="ar-post">Post</label><select id="ar-post"></select>
+        <label for="ar-seat">Give it to</label><select id="ar-seat"></select>
+        <div class="row" style="margin-top:10px"><button class="btn" id="ar-go" type="button">Assign</button></div>
+        <div id="vacancies" class="muted" style="margin-top:10px"></div>
+      </section>
+
+      <section class="card">
         <h2>Midterm election</h2>
         <label for="swing">National swing toward the majority party (points; negative hurts it)</label>
         <input id="swing" type="number" value="-2" step="0.5">
         <div class="row" style="margin-top:10px"><button class="btn danger" id="midterm" type="button">Hold the midterm</button></div>
+        <div id="midterm-result" class="muted" style="margin-top:10px"></div>
       </section>
 
       <section class="card">

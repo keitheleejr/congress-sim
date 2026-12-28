@@ -102,27 +102,28 @@ export function districtsFromRows(rows) {
 // Every role seat, in the order students fill them. A class of N students takes the first N;
 // the rest stay with bots (a bot Speaker or chair gives no cues). Up to 30 students.
 export const ROLE_ORDER = [
+  // Leadership and committee posts alternate majority, minority so both parties have students.
   { role: 'speaker', party: 'maj', pick: 'safe' },
   { role: 'majority-leader', party: 'maj', pick: 'safe' },
-  { role: 'chair-appropriations', party: 'maj', pick: 'safe', committee: 'appropriations' },
-  { role: 'chair-rules', party: 'maj', pick: 'safe', committee: 'rules' },
-  { role: 'chair-agriculture', party: 'maj', pick: 'safe', committee: 'agriculture' },
-  { role: 'hardliner', party: 'maj', pick: 'extreme' },
-  { role: 'hardliner', party: 'maj', pick: 'extreme' },
-  { role: 'frontliner', party: 'maj', pick: 'vulnerable' },
   { role: 'minority-leader', party: 'min', pick: 'safe' },
-  { role: 'minority-whip', party: 'min', pick: 'safe' },
-  { role: 'ranking-appropriations', party: 'min', pick: 'safe', committee: 'appropriations' },
-  { role: 'frontliner', party: 'min', pick: 'vulnerable' },
-  { role: 'problem-solver', party: 'maj', pick: 'moderate' },
-  { role: 'problem-solver', party: 'min', pick: 'moderate' },
-  // 15-20
   { role: 'majority-whip', party: 'maj', pick: 'safe' },
+  { role: 'minority-whip', party: 'min', pick: 'safe' },
+  { role: 'chair-rules', party: 'maj', pick: 'safe', committee: 'rules' },
+  { role: 'ranking-rules', party: 'min', pick: 'safe', committee: 'rules' },
+  { role: 'chair-appropriations', party: 'maj', pick: 'safe', committee: 'appropriations' },
+  { role: 'ranking-appropriations', party: 'min', pick: 'safe', committee: 'appropriations' },
+  { role: 'chair-agriculture', party: 'maj', pick: 'safe', committee: 'agriculture' },
   { role: 'ranking-agriculture', party: 'min', pick: 'safe', committee: 'agriculture' },
-  { role: 'hardliner', party: 'maj', pick: 'extreme' },
   { role: 'frontliner', party: 'maj', pick: 'vulnerable' },
-  { role: 'problem-solver', party: 'min', pick: 'moderate' },
   { role: 'frontliner', party: 'min', pick: 'vulnerable' },
+  { role: 'hardliner', party: 'maj', pick: 'extreme' },
+  // 15-20
+  { role: 'problem-solver', party: 'min', pick: 'moderate' },
+  { role: 'problem-solver', party: 'maj', pick: 'moderate' },
+  { role: 'hardliner', party: 'min', pick: 'extreme' },
+  { role: 'hardliner', party: 'maj', pick: 'extreme' },
+  { role: 'frontliner', party: 'min', pick: 'vulnerable' },
+  { role: 'frontliner', party: 'maj', pick: 'vulnerable' },
   // 21-30: rank-and-file members, alternating parties
   ...Array.from({ length: 10 }, (_, i) => ({ role: 'member', party: i % 2 ? 'min' : 'maj', pick: 'safe' })),
 ];
@@ -340,6 +341,7 @@ export const CAPITAL_PER_CYCLE = {
   'minority-whip': 5,
   'ranking-appropriations': 4,
   'ranking-agriculture': 4,
+  'ranking-rules': 4,
   'majority-whip': 5,
   default: 2,
 };

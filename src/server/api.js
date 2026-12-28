@@ -176,6 +176,7 @@ export async function handle(req, { store, env, now = Date.now() }) {
             case 'add-student': return G.addStudent(state, body.name, now);
             case 'remove-student': return G.removeStudent(state, body.studentId, now);
             case 'move-student': return G.moveStudent(state, body.studentId, body.toSeatId, now);
+            case 'assign-role': return G.assignRole(state, body.seatId, body.role, now);
             case 'reform': return G.adoptReform(state, body.reformId, now);
             case 'event': return G.releaseEvent(state, body.card, now);
             case 'midterm': return G.holdMidterm(state, { swingToMajority: body.swingToMajority ?? -2 }, now);
