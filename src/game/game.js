@@ -51,8 +51,6 @@ export function newGame({ seed = 2027, roster = [], settings = {}, districts, no
   const chamber = generateChamber({ seed, settings: { ...DEFAULT_SETTINGS, ...settings }, districts });
   if (roster.length > MAX_STUDENTS) throw new GameError(`At most ${MAX_STUDENTS} students`);
   const students = {};
-  const state0 = { seed, seats: chamber.seats, students, nextStudent: 1 };
-  for (const name of roster) seatStudent(state0, name);
   const capital = Object.fromEntries(chamber.seats.map((s) => [s.id, CAPITAL_PER_CYCLE[s.role] ?? CAPITAL_PER_CYCLE.default]));
   const state = {
     version: 1,
@@ -67,7 +65,7 @@ export function newGame({ seed = 2027, roster = [], settings = {}, districts, no
     phase: 'setup',
     seats: chamber.seats,
     students,
-    nextStudent: state0.nextStudent,
+    nextStudent: 1,
     bills: [],
     votes: [],
     favors: {}, // { billId: { seatId: steps } }
@@ -80,6 +78,7 @@ export function newGame({ seed = 2027, roster = [], settings = {}, districts, no
     publicApproval: 45,
     log: [],
   };
+  for (const name of roster) seatStudent(state, name);
   log(state, now, 'Game created');
   return state;
 }
@@ -88,7 +87,7 @@ export function newGame({ seed = 2027, roster = [], settings = {}, districts, no
 function seatStudent(state, name) {
   const n = String(name ?? '').trim().slice(0, 40);
   if (!n) throw new GameError('Student needs a name');
-  const open = state.seats.filter((s) => s.role && !s.studentId).sort((a, b) => a.roleOrder - b.roleOrder)[0];
+  const open = state.seats.filter((s) => s.roleOrder !== null && s.roleOrder !== undefined && !s.studentId).sort((a, b) => a.roleOrder - b.roleOrder)[0];
   if (!open) throw new GameError(`All ${MAX_STUDENTS} student seats are taken`);
   const id = `st${state.nextStudent++}`;
   const rand = mulberry32(state.seed * 31 + state.nextStudent * 977);
@@ -98,7 +97,16 @@ function seatStudent(state, name) {
   open.studentId = id;
   open.controller = 'student';
   state.students[id] = { id, name: n, seatId: open.id, joinCode: code, weights: null };
+  joinStudentCommittee(state, open);
   return state.students[id];
+}
+
+// A student's seat joins its committee; a bot of the same party steps off to keep the ratio.
+function joinStudentCommittee(state, seat) {
+  const key = seat.studentCommittee;
+  if (!key || seat.committees.includes(key) || !state.settings) return;
+  seat.committees.push(key);
+  rebalanceCommittee(state, key);
 }
 
 // Week-1 roster changes. Adding fills the next role in order; removing hands the seat to a bot.
@@ -140,6 +148,7 @@ export function moveStudent(state0, studentId, toSeatId, now = 0) {
   to.studentId = studentId;
   to.controller = 'student';
   st.seatId = to.id;
+  joinStudentCommittee(state, to);
   log(state, now, `${st.name} moved to ${to.role}`);
   return state;
 }
@@ -288,6 +297,64 @@ export function withdrawBill(state0, seatId, billId, now = 0) {
   return state;
 }
 
+// ---------- Cues ----------
+
+// The cues members actually follow on a bill. For each party: the chair (majority) or
+// ranking member (minority) gives the committee cue, and the Speaker (majority) or
+// Minority Leader gives the leadership cue. A post held by a student uses the cue that
+// student set; a post held by a bot (or vacant) cues automatically: support if the bill
+// moves policy toward the post-holder's position (or the party median), oppose if away.
+// The instructor's overrides win over both.
+const AUTO_BAND = 0.05;
+function partyMedian(state, party) {
+  const xs = state.seats.filter((s) => s.party === party).map((s) => s.ideology).sort((a, b) => a - b);
+  return xs.length ? xs[Math.floor(xs.length / 2)] : 0;
+}
+function autoCue(ref, bill) {
+  const gain = Math.abs((bill.statusQuo ?? 0) - ref) - Math.abs(bill.position - ref);
+  return gain > AUTO_BAND ? 1 : gain < -AUTO_BAND ? -1 : 0;
+}
+export function effectiveCues(state, bill, { forAmendment = false } = {}) {
+  const out = { chair: {}, leader: {}, source: { chair: {}, leader: {} } };
+  if (bill.position === null || bill.position === undefined) return out;
+  for (const party of ['R', 'D']) {
+    const isMaj = party === state.majorityParty;
+    const posts = {
+      chair: state.seats.find((s) => s.role === `${isMaj ? 'chair' : 'ranking'}-${bill.committee}`),
+      leader: state.seats.find((s) => s.role === (isMaj ? 'speaker' : 'minority-leader')),
+    };
+    for (const kind of ['chair', 'leader']) {
+      const holder = posts[kind];
+      const override = bill.cueOverrides?.[kind]?.[party];
+      if (override !== undefined && override !== null) { out[kind][party] = override; out.source[kind][party] = 'instructor'; continue; }
+      if (holder?.controller === 'student' || holder?.controller === 'autopilot' && holder.studentId) {
+        out[kind][party] = forAmendment ? 0 : bill.cues?.[kind]?.[party] ?? 0;
+        out.source[kind][party] = 'student';
+        continue;
+      }
+      const ref = kind === 'chair' && holder ? holder.ideology : partyMedian(state, party);
+      out[kind][party] = autoCue(ref, bill);
+      out.source[kind][party] = 'auto';
+    }
+  }
+  return out;
+}
+
+export function overrideCue(state0, billId, kind, party, cue) {
+  const state = clone(state0);
+  const bill = billOf(state, billId);
+  if (!['chair', 'leader'].includes(kind) || !['R', 'D'].includes(party)) throw new GameError('Bad cue');
+  bill.cueOverrides ??= { chair: {}, leader: {} };
+  bill.cueOverrides[kind] ??= {};
+  if (cue === null || cue === 'auto' || cue === '') delete bill.cueOverrides[kind][party];
+  else {
+    const c = Number(cue);
+    if (![-1, 0, 1].includes(c)) throw new GameError('Cue must be -1, 0 or 1');
+    bill.cueOverrides[kind][party] = c;
+  }
+  return state;
+}
+
 // Who may set which cue. Chair cue for the minority comes from the ranking member,
 // or the minority leader when the committee has no student ranking member.
 export function cueAuthority(state, seat, bill) {
@@ -324,7 +391,20 @@ function lapseAmendments(state, bill, scope) {
 
 function reportToFloor(state, bill) {
   lapseAmendments(state, bill, 'committee');
-  if (state.rules.speakerControlsRules) { bill.stage = 'reported'; return; }
+  if (state.rules.speakerControlsRules) {
+    bill.stage = 'reported';
+    const speaker = state.seats.find((s) => s.role === 'speaker');
+    if (speaker?.controller === 'student') return; // a student Speaker chooses the rule
+    // A bot Speaker uses the Rules Committee the way real Speakers do: protect bills
+    // leadership likes with a closed rule, give neutral bills a structured rule, and sit on
+    // bills it opposes (the instructor can still force a rule).
+    const cue = effectiveCues(state, bill).leader[state.majorityParty] ?? 0;
+    if (cue < 0) { bill.history.push({ cycle: state.cycle, text: 'Leadership has not scheduled it for the floor' }); return; }
+    bill.rule = cue > 0 ? 'closed' : 'structured';
+    bill.stage = 'floor';
+    bill.history.push({ cycle: state.cycle, text: `${bill.rule} rule (set by leadership)` });
+    return;
+  }
   bill.rule = state.rules.defaultRule;
   bill.stage = 'floor';
   bill.history.push({ cycle: state.cycle, text: `${bill.rule} rule (default)` });
@@ -482,9 +562,10 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
   const bill = billOf(state, vote.billId);
   const favors = state.favors[bill.id] ?? {};
   const ctx = ctxFor(state, { voteId: vote.id, favors });
-  const subject = vote.kind === 'amendment'
+  const base = vote.kind === 'amendment'
     ? { ...bill, position: vote.amendment.position, statusQuo: bill.position } // amendment vs the bill as it stands
     : bill;
+  const subject = { ...base, cues: effectiveCues(state, base, { forAmendment: vote.kind === 'amendment' }) };
 
   let tally;
   if (vote.members) tally = { ...committeeVote({ seats: state.seats }, subject, ctx, ballots) };
@@ -501,11 +582,11 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
   if (vote.kind === 'committee') {
     bill.history.push({ cycle: state.cycle, text: passed ? `Reported ${tally.yes}-${tally.no}` : `Tabled ${tally.yes}-${tally.no}` });
     if (passed) reportToFloor(state, bill); else { bill.stage = 'tabled'; lapseAmendments(state, bill, 'committee'); }
-    if (passed) bump(state, roleSeat(state, `chair-${bill.committee}`), 'influence', 3);
+    if (passed) { bump(state, roleSeat(state, `chair-${bill.committee}`), 'influence', 3); bump(state, bill.sponsor, 'influence', 3); }
   } else if (vote.kind === 'amendment') {
     if (passed) {
       bill.position = Math.round(vote.amendment.position * 100) / 100;
-      if (vote.amendment.author) bump(state, vote.amendment.author, 'policy', 8);
+      if (vote.amendment.author) { bump(state, vote.amendment.author, 'policy', 8); bump(state, vote.amendment.author, 'influence', 4); }
     }
     bill.history.push({ cycle: state.cycle, text: `Amendment to ${vote.amendment.position} ${passed ? 'adopted' : 'rejected'} ${tally.yes}-${tally.no}` });
     const am = vote.amendment.id && state.amendments.find((x) => x.id === vote.amendment.id);
@@ -520,6 +601,7 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
       bill.history.push({ cycle: state.cycle, text: `Failed on the floor ${tally.yes}-${tally.no}` });
     } else {
       bill.history.push({ cycle: state.cycle, text: `Passed the House ${tally.yes}-${tally.no}` });
+      bump(state, bill.sponsor, 'influence', 4);
       resolveSenateAndPresident(state, bill);
       creditLeaders(state, bill, tally);
     }
@@ -763,7 +845,7 @@ export function viewFor(state, seatId) {
     majorityParty: state.majorityParty,
     settings: { passThreshold: state.settings.passThreshold, overrideThreshold: state.settings.overrideThreshold },
     seats,
-    bills: state.bills,
+    bills: state.bills.map((b) => ({ ...b, effectiveCues: effectiveCues(state, b) })),
     votes: state.votes.map((v) => ({ ...v, result: v.status === 'closed' ? v.result : null })),
     events: state.events.filter((e) => !e.private || (seatId && e.targets?.includes(seatId))),
     deals: state.deals,
@@ -788,7 +870,7 @@ export const WHIP_ROLES = ['speaker', 'majority-leader', 'minority-leader']; // 
 
 export function canWhip(state, seatId, bill) {
   const seat = seatOf(state, seatId);
-  return WHIP_ROLES.includes(seat.role) || seat.role === `chair-${bill.committee}` || seat.role === `ranking-${bill.committee}`;
+  return bill.sponsor === seatId || WHIP_ROLES.includes(seat.role) || seat.role === `chair-${bill.committee}` || seat.role === `ranking-${bill.committee}`;
 }
 
 // Projected floor (or committee, while the bill is in committee) count for one bill.
@@ -797,6 +879,7 @@ export function whipCount(state, billId) {
   const bill = billOf(state, billId);
   if (bill.position === null || bill.position === undefined) return { billId, unscored: true };
   const inCommittee = bill.stage === 'committee';
+  const cued = { ...bill, cues: effectiveCues(state, bill) };
   const ctx = ctxFor(state, { favors: state.favors[billId] ?? {}, ...(inCommittee ? { rules: { ...state.rules, cueSource: 'chair' } } : {}) });
   const pool = inCommittee ? state.seats.filter((s) => s.committees.includes(bill.committee)) : state.seats;
   const members = pool.map((seat) => {
@@ -805,7 +888,7 @@ export function whipCount(state, billId) {
       const st = state.students[seat.studentId];
       return { ...base, student: true, name: st?.name, role: seat.role, vote: 'student' };
     }
-    const p = whipProjection(seat, bill, ctx);
+    const p = whipProjection(seat, cued, ctx);
     return { ...base, student: false, vote: p.vote, firm: p.firm, margin: p.margin, steps: p.steps, cost: p.cost, favors: (state.favors[billId] ?? {})[seat.id] ?? 0 };
   });
   const count = (v) => members.filter((m) => m.vote === v).length;

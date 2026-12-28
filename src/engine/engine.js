@@ -101,9 +101,9 @@ export function districtsFromRows(rows) {
 
 // Every role seat, in the order students fill them. A class of N students takes the first N;
 // the rest stay with bots (a bot Speaker or chair gives no cues). Up to 30 students.
-export const ROLE_ORDER = [
-  // Leaders whip their own parties; there are no separate whip posts.
-  // Leadership and committee posts alternate majority, minority so both parties have students.
+// Leadership and committee posts. Bots hold them by default, with automatic cues; the
+// instructor can override any cue or hand a post to a student later (assignRole).
+export const POSTS = [
   { role: 'speaker', party: 'maj', pick: 'safe' },
   { role: 'majority-leader', party: 'maj', pick: 'safe' },
   { role: 'minority-leader', party: 'min', pick: 'safe' },
@@ -113,21 +113,32 @@ export const ROLE_ORDER = [
   { role: 'ranking-agriculture', party: 'min', pick: 'safe', committee: 'agriculture' },
   { role: 'chair-foreign-affairs', party: 'maj', pick: 'safe', committee: 'foreign-affairs' },
   { role: 'ranking-foreign-affairs', party: 'min', pick: 'safe', committee: 'foreign-affairs' },
-  { role: 'frontliner', party: 'maj', pick: 'vulnerable' },
-  { role: 'frontliner', party: 'min', pick: 'vulnerable' },
-  { role: 'hardliner', party: 'maj', pick: 'extreme' },
-  { role: 'hardliner', party: 'min', pick: 'extreme' },
-  { role: 'hardliner', party: 'maj', pick: 'extreme' },
-  // 15-20
-  { role: 'problem-solver', party: 'min', pick: 'moderate' },
-  { role: 'hardliner', party: 'maj', pick: 'extreme' },
-  { role: 'problem-solver', party: 'maj', pick: 'moderate' },
-  { role: 'hardliner', party: 'min', pick: 'extreme' },
-  { role: 'frontliner', party: 'maj', pick: 'vulnerable' },
-  { role: 'frontliner', party: 'min', pick: 'vulnerable' },
-  // 21-30: rank-and-file members, alternating parties
-  ...Array.from({ length: 10 }, (_, i) => ({ role: 'member', party: i % 2 ? 'min' : 'maj', pick: 'safe' })),
 ];
+
+// Student seats, in the order students fill them. Everyone is a member; parties alternate,
+// and committee seats rotate through the three committees.
+const STUDENT_KINDS = [
+  ['frontliner', 'maj', 'vulnerable'], ['frontliner', 'min', 'vulnerable'],
+  ['hardliner', 'maj', 'extreme'], ['hardliner', 'min', 'extreme'],
+  ['problem-solver', 'maj', 'moderate'], ['problem-solver', 'min', 'moderate'],
+  ['hardliner', 'maj', 'extreme'], ['member', 'min', 'safe'],
+  ['member', 'maj', 'safe'], ['frontliner', 'min', 'vulnerable'],
+  ['frontliner', 'maj', 'vulnerable'], ['hardliner', 'min', 'extreme'],
+  ['member', 'maj', 'safe'], ['member', 'min', 'safe'],
+  // 15-30
+  ['problem-solver', 'min', 'moderate'], ['hardliner', 'maj', 'extreme'],
+  ['member', 'min', 'safe'], ['member', 'maj', 'safe'],
+  ['frontliner', 'min', 'vulnerable'], ['frontliner', 'maj', 'vulnerable'],
+  ['hardliner', 'min', 'extreme'], ['member', 'maj', 'safe'],
+  ['member', 'min', 'safe'], ['problem-solver', 'maj', 'moderate'],
+  ['member', 'min', 'safe'], ['member', 'maj', 'safe'],
+  ['member', 'min', 'safe'], ['member', 'maj', 'safe'],
+  ['member', 'min', 'safe'], ['member', 'maj', 'safe'],
+];
+const STUDENT_COMMITTEES = ['agriculture', 'foreign-affairs', 'appropriations'];
+export const ROLE_ORDER = STUDENT_KINDS.map(([role, party, pick], i) => ({
+  role, party, pick, committee: STUDENT_COMMITTEES[Math.floor(i / 2) % 3], student: true,
+}));
 export const MAX_STUDENTS = ROLE_ORDER.length;
 export const DEFAULT_ROLES = ROLE_ORDER; // kept for older imports
 
@@ -141,7 +152,7 @@ export const COMMITTEES = {
 
 // ---------- Chamber ----------
 
-export function generateChamber({ seed = 2027, settings = DEFAULT_SETTINGS, roles = ROLE_ORDER, districts } = {}) {
+export function generateChamber({ seed = 2027, settings = DEFAULT_SETTINGS, roles = ROLE_ORDER, posts = POSTS, districts } = {}) {
   const s = { ...DEFAULT_SETTINGS, ...settings };
   const rand = mulberry32(seed);
   const ds = districts ?? syntheticDistricts(s.seats, seed + 1);
@@ -178,9 +189,10 @@ export function generateChamber({ seed = 2027, settings = DEFAULT_SETTINGS, role
     };
   });
 
-  // Assign student roles.
+  // Assign posts (bots) first, then student seats in order.
   const taken = new Set();
-  for (const r of roles) {
+  let order = 0;
+  for (const r of [...posts, ...roles]) {
     const party = r.party === 'maj' ? maj : min;
     const pool = seats.filter((x) => x.party === party && !taken.has(x.id));
     if (!pool.length) throw new Error(`No ${party} seat left for ${r.role}`);
@@ -200,8 +212,10 @@ export function generateChamber({ seed = 2027, settings = DEFAULT_SETTINGS, role
     const seat = r.pick === 'safe' ? pickFrom[Math.floor(rand() * pickFrom.length)] : pickFrom[0];
     taken.add(seat.id);
     seat.role = r.role;
-    seat.roleOrder = taken.size - 1; // students fill role seats in this order
-    if (r.committee) seat.committees.push(r.committee);
+    seat.roleOrder = r.student ? order++ : null; // students fill student seats in this order
+    // Posts sit on their committee now; a student seat joins its committee when a student takes it.
+    if (r.student) seat.studentCommittee = r.committee;
+    else if (r.committee) seat.committees.push(r.committee);
   }
 
   // Fill committees: chair/ranking student, then party ratio from bots.
@@ -211,7 +225,7 @@ export function generateChamber({ seed = 2027, settings = DEFAULT_SETTINGS, role
     const need = { [maj]: majCount, [min]: c.size - majCount };
     for (const m of members) need[m.party]--;
     for (const party of [maj, min]) {
-      const pool = seats.filter((x) => x.party === party && !x.committees.includes(key) && !x.role);
+      const pool = seats.filter((x) => x.party === party && !x.committees.includes(key) && !x.role && !x.studentCommittee);
       for (let k = 0; k < need[party] && pool.length; k++) {
         const pick = pool.splice(Math.floor(rand() * pool.length), 1)[0];
         pick.committees.push(key);
@@ -344,7 +358,7 @@ export const CAPITAL_PER_CYCLE = {
   'ranking-appropriations': 4,
   'ranking-agriculture': 4,
   'ranking-foreign-affairs': 4,
-  default: 2,
+  default: 4,
 };
 
 // ---------- Rules regimes ----------

@@ -259,7 +259,7 @@ async function renderWhip(mySeat) {
   const card = $('whip-card');
   const r = mySeat?.role ?? '';
   const bills = view.bills.filter((b) => b.cycle === view.cycle && ['committee', 'reported', 'floor'].includes(b.stage)
-    && (WHIP_ROLES.includes(r) || r === `chair-${b.committee}` || r === `ranking-${b.committee}`));
+    && (b.sponsor === mySeat?.id || WHIP_ROLES.includes(r) || r === `chair-${b.committee}` || r === `ranking-${b.committee}`));
   if (!bills.length) { card.classList.add('hidden'); return; }
   if (inUse(card)) return;
   if (!bills.some((b) => b.id === whipBill)) whipBill = bills[0].id;
@@ -327,13 +327,13 @@ function renderBills(mySeat) {
   $('bill-count').textContent = `${view.bills.filter((b) => b.cycle === view.cycle).length} this cycle`;
   const cueText = (c) => (c === 1 ? 'supports' : c === -1 ? 'opposes' : 'silent');
   const cueKind = view.rules.cueSource === 'leader' ? 'leader' : 'chair';
-  $('bills').innerHTML = `<thead><tr><th>Bill</th><th>Committee</th><th>Stage</th><th>Position</th><th>Cues (${cueKind === 'leader' ? 'party leaders' : 'chair / ranking'})</th></tr></thead><tbody>
+  $('bills').innerHTML = `<thead><tr><th>Bill</th><th>Committee</th><th>Stage</th><th>Position</th><th>${cueKind === 'leader' ? 'Party leaders' : 'Chair / ranking member'}</th></tr></thead><tbody>
     ${bills.map((b) => `<tr>
       <td><div style="font-weight:600">${esc(b.num)} ${esc(b.title)}</div><div class="muted">Sponsor: ${esc(seatName(b.sponsor))} · cycle ${b.cycle}</div>${b.description ? `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">What it does</summary><p style="margin:6px 0 0;white-space:pre-line;font-size:14px">${esc(b.description)}</p></details>` : ''}${sponsorControls(b, mySeat)}${cueControls(b, mySeat)}${ruleControls(b, mySeat)}${bypassControls(b, mySeat)}</td>
       <td>${COMMITTEE_LABELS[b.committee]}</td>
       <td><span class="pill ${b.stage}">${STAGE_LABELS[b.stage] ?? b.stage}</span>${b.rule ? `<div class="muted">${b.rule} rule</div>` : ''}${(() => { const n = (view.amendments ?? []).filter((a) => a.billId === b.id && a.status === 'pending').length; return n ? `<div class="muted">${n} amendment${n > 1 ? 's' : ''} waiting</div>` : ''; })()}</td>
       <td style="font-variant-numeric:tabular-nums">${b.position === null ? '<span class="muted">Awaiting score</span>' : fmtPos(b.position)}</td>
-      <td class="muted">R ${cueText(b.cues?.[cueKind]?.R)}<br>D ${cueText(b.cues?.[cueKind]?.D)}</td>
+      <td class="muted">${b.position === null ? '—' : `R ${cueText(b.effectiveCues?.[cueKind]?.R)}<br>D ${cueText(b.effectiveCues?.[cueKind]?.D)}`}</td>
     </tr>`).join('') || '<tr><td colspan="5" class="muted">No bills yet.</td></tr>'}</tbody>`;
   $('bills').querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
     editing = b.dataset.edit; renderIntro(mySeat); $('intro-card').scrollIntoView({ behavior: 'smooth', block: 'center' });

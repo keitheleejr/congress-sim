@@ -74,7 +74,7 @@ export async function handle(req, { store, env, now = Date.now() }) {
       const billId = url.searchParams.get('bill');
       const bill = value.bills.find((b) => b.id === billId);
       if (!bill) throw new G.GameError('No such bill', 404);
-      if (!seatId || !G.canWhip(value, seatId, bill)) throw new G.GameError('Only party leaders and the bill\'s chair and ranking member see the whip count', 403);
+      if (!seatId || !G.canWhip(value, seatId, bill)) throw new G.GameError('Only the bill\'s sponsor, party leaders, and the bill\'s chair and ranking member see the whip count', 403);
       return json(G.whipCount(value, billId));
     }
 
@@ -127,7 +127,7 @@ export async function handle(req, { store, env, now = Date.now() }) {
         const { value } = await loadGame(store);
         return json(Object.values(value.students).map((s) => {
           const seat = value.seats.find((x) => x.id === s.seatId);
-          return { studentId: s.id, name: s.name, joinCode: s.joinCode, seatId: s.seatId, role: seat?.role ?? s.newRole, party: seat?.party, district: seat?.districtName, weightsSet: !!s.weights };
+          return { studentId: s.id, name: s.name, joinCode: s.joinCode, seatId: s.seatId, role: seat?.role ?? s.newRole, party: seat?.party, district: seat?.districtName, committee: seat?.studentCommittee ?? null, weightsSet: !!s.weights };
         }));
       }
       if (req.method === 'GET' && sub === 'export') {
@@ -136,7 +136,7 @@ export async function handle(req, { store, env, now = Date.now() }) {
       }
       if (req.method === 'GET' && sub === 'state') {
         const { value } = await loadGame(store);
-        return json({ ...value, reforms: Object.fromEntries(Object.entries(REFORMS).map(([k, r]) => [k, r.label])) });
+        return json({ ...value, bills: value.bills.map((b) => ({ ...b, effectiveCues: G.effectiveCues(value, b) })), reforms: Object.fromEntries(Object.entries(REFORMS).map(([k, r]) => [k, r.label])) });
       }
       if (req.method === 'GET' && sub === 'whip') {
         const { value } = await loadGame(store);
@@ -176,6 +176,7 @@ export async function handle(req, { store, env, now = Date.now() }) {
             case 'cue': return G.setCue(state, body.seatId, body.billId, body.cue);
             case 'rule': return G.setRule(state, 'instructor', body.billId, body.rule);
             case 'score': return G.scoreBill(state, body.billId, body.position, now);
+            case 'cue-override': return G.overrideCue(state, body.billId, body.kind, body.party, body.cue);
             case 'autopilot': return G.setAutopilot(state, body.seatId, body.on);
             case 'add-student': return G.addStudent(state, body.name, now);
             case 'remove-student': return G.removeStudent(state, body.studentId, now);

@@ -172,14 +172,14 @@ function renderRoster() {
   if (inUse(t)) return;
   const students = Object.values(state.students);
   $('roster-count').textContent = `${students.length} students`;
-  const openSeats = state.seats.filter((s) => s.role && !s.studentId).sort((a, b) => a.roleOrder - b.roleOrder);
+  const openSeats = state.seats.filter((s) => s.roleOrder !== null && s.roleOrder !== undefined && !s.studentId).sort((a, b) => a.roleOrder - b.roleOrder);
   const rows = students.map((st) => {
     const s = state.seats.find((x) => x.id === st.seatId);
     const sc = state.scores[st.seatId] ?? { policy: 0, influence: 0 };
     return `<tr>
       <td style="min-width:150px"><b>${esc(st.name)}</b><div class="muted">${s ? `${esc(s.districtName)} · lean ${s.lean > 0 ? 'R+' + s.lean : 'D+' + -s.lean}` : `Lost seat · ${esc(st.newRole ?? '')}`}</div></td>
       <td style="font-family:ui-monospace,monospace;font-size:15px">${esc(st.joinCode)}</td>
-      <td>${s ? `<span class="party-${s.party}">${s.party}</span> · ${esc(roleLabel(s.role))}` : '—'}</td>
+      <td>${s ? `<span class="party-${s.party}">${s.party}</span> · ${esc(roleLabel(s.role))}${s.committees.length ? `<div class="muted">${s.committees.map((c) => COMMITTEE_LABELS[c]).join(', ')}</div>` : ''}` : '—'}</td>
       <td>${s ? s.approval : '—'} / ${sc.policy} / ${sc.influence}<div class="muted">${st.weights ? `${st.weights.reelection}-${st.weights.policy}-${st.weights.influence}` : 'weights not set'}</div></td>
       <td>${state.capital[st.seatId] ?? '—'}</td>
       <td style="min-width:330px"><div class="row" style="flex-wrap:nowrap">
@@ -203,7 +203,24 @@ function renderBills() {
   if (inUse(t)) return;
   const stud = (id) => { const s = state.seats.find((x) => x.id === id); return s ? seatLabel(s) : id; };
   const sq = (b) => state.settings.statusQuo?.[b.committee] ?? 0;
-  t.innerHTML = `<thead><tr><th>Bill</th><th>Committee</th><th>Stage</th><th>Position</th></tr></thead><tbody>
+  const kind = state.rules.cueSource === 'leader' ? 'leader' : 'chair';
+  const live = (b) => b.position !== null && ['committee', 'reported', 'floor', 'vetoed'].includes(b.stage);
+  const cueWord = (c) => (c === 1 ? 'supports' : c === -1 ? 'opposes' : 'silent');
+  const cueCell = (b) => {
+    if (!live(b)) return '<span class="muted">—</span>';
+    const eff = b.effectiveCues ?? {};
+    return ['R', 'D'].map((p) => {
+      const ov = b.cueOverrides?.[kind]?.[p];
+      const auto = eff[kind]?.[p];
+      return `<label class="muted" style="margin:0 0 4px;font-weight:400" for="cue-${b.id}-${p}">${p}: ${cueWord(auto)}${eff.source?.[kind]?.[p] === 'instructor' ? ' (you)' : eff.source?.[kind]?.[p] === 'student' ? ' (student)' : ' (auto)'}</label>
+        <select id="cue-${b.id}-${p}" data-cue-bill="${b.id}" data-cue-party="${p}" style="min-height:32px;width:130px;margin-bottom:6px">
+          <option value="auto" ${ov === undefined ? 'selected' : ''}>Automatic</option>
+          <option value="1" ${ov === 1 ? 'selected' : ''}>Support</option>
+          <option value="0" ${ov === 0 ? 'selected' : ''}>Silent</option>
+          <option value="-1" ${ov === -1 ? 'selected' : ''}>Oppose</option></select>`;
+    }).join('');
+  };
+  t.innerHTML = `<thead><tr><th>Bill</th><th>Committee</th><th>Stage</th><th>Position</th><th>${kind === 'leader' ? 'Party leader cues' : 'Chair / ranking cues'}</th></tr></thead><tbody>
     ${[...state.bills].reverse().map((b) => `<tr>
       <td><b>${esc(b.num)}</b> ${esc(b.title)}<div class="muted">${esc(stud(b.sponsor))} · cycle ${b.cycle}</div>
         ${b.description ? `<details ${b.position === null ? 'open' : ''} style="margin-top:4px"><summary class="muted" style="cursor:pointer">What it does</summary><p style="margin:6px 0 0;white-space:pre-line;font-size:14px">${esc(b.description)}</p></details>` : ''}
@@ -216,7 +233,10 @@ function renderBills() {
         <button class="btn small ${b.position === null ? 'primary' : ''}" type="button" data-score="${b.id}">${b.position === null ? 'Score' : 'Rescore'}</button></div>
         <div class="muted">−1 liberal · +1 conservative · status quo ${fmtPos(sq(b))}</div>`
         : fmtPos(b.position)}</td>
-    </tr>`).join('') || '<tr><td colspan="4" class="muted">No bills yet.</td></tr>'}</tbody>`;
+      <td>${cueCell(b)}</td>
+    </tr>`).join('') || '<tr><td colspan="5" class="muted">No bills yet.</td></tr>'}</tbody>`;
+  t.querySelectorAll('[data-cue-bill]').forEach((sel) => (sel.onchange = () =>
+    admin({ type: 'cue-override', billId: sel.dataset.cueBill, kind, party: sel.dataset.cueParty, cue: sel.value === 'auto' ? null : +sel.value }, 'Cue updated')));
   t.querySelectorAll('[data-rule]').forEach((b) => (b.onclick = () => admin({ type: 'rule', billId: b.dataset.bill, rule: b.dataset.rule }, 'Rule set')));
   t.querySelectorAll('[data-score]').forEach((b) => (b.onclick = () => {
     const v = $(`score-${b.dataset.score}`).value;

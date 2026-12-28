@@ -29,7 +29,7 @@
   <div class="wrap" id="no-game" style="display:none">
     <section class="card" style="flex:1 1 520px;max-width:640px">
       <h2>Set up the game</h2>
-      <p class="muted">One name per line. Names fill roles in order, alternating parties: Speaker, Majority Leader, Minority Leader, then the chair and ranking member of Appropriations, Agriculture and Foreign Affairs, a frontliner from each party, then three hardliners (two majority, one minority) for 14. Students 15 to 20 add Problem Solvers and more hardliners and frontliners; 21 to 30 are rank-and-file members. Leaders do their own whipping and, once the Speaker controls the Rules Committee, set each bill's rule. You can add, remove or move students later.</p>
+      <p class="muted">One name per line. Every student is a member: frontliners, hardliners, Problem Solvers and rank-and-file, alternating parties (7 R and 7 D for 14), each with a seat on Agriculture, Foreign Affairs or Appropriations. Bots hold the leadership and committee posts and give cues automatically; you can override any cue from the Bills table or hand a post to a student later. You can add, remove or move students at any time.</p>
       <form id="new-form">
         <label for="roster">Roster</label>
         <textarea id="roster" placeholder="Ava Jones&#10;Ben Smith"></textarea>
@@ -76,7 +76,7 @@
 
       <section class="card">
         <h2>Assign a post</h2>
-        <p class="muted">For party leadership elections or filling a vacancy. Whoever holds the post now becomes a rank-and-file member.</p>
+        <p class="muted">Bots hold these posts to start. Give one to a student (for example, after a caucus election) and that student sets the post's cues. Whoever held it becomes a rank-and-file member.</p>
         <label for="ar-post">Post</label><select id="ar-post"></select>
         <label for="ar-seat">Give it to</label><select id="ar-seat"></select>
         <div class="row" style="margin-top:10px"><button class="btn" id="ar-go" type="button">Assign</button></div>

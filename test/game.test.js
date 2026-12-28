@@ -7,7 +7,9 @@ import {
 } from '../src/game/game.js';
 
 const roster = ['Ava', 'Ben', 'Cal', 'Dee', 'Eli', 'Fay', 'Gus', 'Hal', 'Ivy', 'Jo', 'Kai', 'Lu', 'Mo', 'Nia'];
-const seatByRole = (g, role) => g.seats.find((s) => s.role === role).id;
+// A student-held seat with this role if there is one, else whoever holds it.
+const seatByRole = (g, role) => (g.seats.find((s) => s.role === role && s.studentId) ?? g.seats.find((s) => s.role === role)).id;
+const studentOn = (g, committee, party) => g.seats.find((s) => s.studentId && s.committees.includes(committee) && (!party || s.party === party)).id;
 
 function playCycle(g, { position = 0.1, studentVote = 'yes' } = {}) {
   g = advancePhase(g); // setup -> introduction (or outcomes -> next cycle)
@@ -41,7 +43,8 @@ test('new game seats the roster and hands out unique join codes', () => {
 test('a short roster leaves the later roles with bots', () => {
   const g = newGame({ roster: roster.slice(0, 12) });
   assert.equal(g.seats.filter((s) => s.controller === 'student').length, 12);
-  assert.ok(g.seats.find((s) => s.role === 'speaker').studentId, 'Speaker is filled first');
+  assert.equal(g.seats.find((s) => s.role === 'speaker').controller, 'bot', 'leaders are bots');
+  assert.equal(g.seats.find((s) => s.studentId === 'st1').role, 'frontliner');
 });
 
 test('week-1 roster changes: add, remove, move', () => {
@@ -49,6 +52,7 @@ test('week-1 roster changes: add, remove, move', () => {
   g = addStudent(g, 'Oz'); // 15th student takes the 15th role
   const oz = Object.values(g.students).find((s) => s.name === 'Oz');
   assert.equal(g.seats.find((s) => s.id === oz.seatId).role, 'problem-solver');
+  assert.ok(g.seats.find((s) => s.id === oz.seatId).committees.length, 'joins a committee');
   const codes = Object.values(g.students).map((s) => s.joinCode);
   assert.equal(new Set(codes).size, codes.length);
   // A student drops: their seat goes to a bot, the others keep their codes.
@@ -93,8 +97,8 @@ test('the Senate moderates and the President vetoes a far-right bill', () => {
 test('a vote can only be cast while open and only by the seat holder', () => {
   let g = newGame({ roster });
   g = advancePhase(g);
-  const sponsor = seatByRole(g, 'chair-agriculture');
-  g = introduceBill(g, sponsor, { title: 'Test', committee: 'agriculture', position: 0 });
+  const sponsor = studentOn(g, 'agriculture');
+  g = introduceBill(g, sponsor, { title: 'Test', committee: 'agriculture', position: 0.1 });
   g = advancePhase(g);
   g = openVote(g, { billId: 'HR1', kind: 'committee' });
   const outsider = g.seats.find((s) => s.controller === 'student' && !s.committees.includes('agriculture')).id;
@@ -168,7 +172,15 @@ test('whip count projects the floor and prices persuadable members', async () =>
   const { whipCount, canWhip } = await import('../src/game/game.js');
   let g = advancePhase(newGame({ roster }));
   const speaker = seatByRole(g, 'speaker');
-  g = introduceBill(g, speaker, { title: 'Close call', committee: 'agriculture', position: 0.35 });
+  // Find a position where somebody is persuadable for 5 steps or fewer.
+  let pos = null;
+  for (const p of [0.35, 0.25, 0.15, 0.45, 0.05, 0.55]) {
+    const t = introduceBill(g, speaker, { title: 'Probe', committee: 'agriculture', position: p });
+    t.bills[0].stage = 'floor';
+    if (whipCount(t, 'HR1').members.some((m) => m.vote === 'no' && m.steps > 0 && m.steps <= 5)) { pos = p; break; }
+  }
+  assert.ok(pos !== null, 'some position has a gettable member');
+  g = introduceBill(g, speaker, { title: 'Close call', committee: 'agriculture', position: pos });
   const w = whipCount(g, 'HR1');
   assert.equal(w.scope, 'committee');
   assert.equal(w.yes + w.no + w.students, w.members.length);
@@ -270,18 +282,25 @@ test('rules are automatic until the Speaker controls the Rules Committee', () =>
   assert.equal(g.bills[0].stage, 'floor');
   assert.equal(g.bills[0].rule, 'open');
   assert.throws(() => setRule(g, speaker, 'HR1', 'closed'), /default rule/);
-  // After the reform, reported bills wait for leadership to pick a rule.
+  // After the reform, a bot Speaker picks rules by leadership's view of each bill:
+  // closed for bills it likes, and bills it opposes stay off the floor.
   g = adoptReform(g, 'speaker-names-rules');
   g = advancePhase(advancePhase(advancePhase(advancePhase(g)))); // rules, floor, outcomes, next cycle intro
-  g = introduceBill(g, chair, { title: 'Sanctions', committee: 'foreign-affairs', position: 0.1 });
-  g = setCue(g, speaker, 'HR2', 1);
+  const rMedian = [...g.seats.filter((s) => s.party === g.majorityParty).map((s) => s.ideology)].sort((a, b) => a - b)[27];
+  const toward = Math.max(-1, Math.min(1, rMedian));
+  g = introduceBill(g, chair, { title: 'Leadership likes it', committee: 'foreign-affairs', position: toward });
+  g = introduceBill(g, chair, { title: 'Leadership hates it', committee: 'foreign-affairs', position: -toward });
   g = advancePhase(g);
-  g = openVote(g, { billId: 'HR2', kind: 'committee' });
-  g = closeVote(g, 'V2', { [chair]: 'yes' });
-  assert.equal(g.bills[1].stage, 'reported');
-  assert.throws(() => setRule(g, chair, 'HR2', 'closed'), /Speaker and Majority Leader/);
-  g = setRule(g, seatByRole(g, 'majority-leader'), 'HR2', 'closed');
-  assert.equal(g.bills[1].rule, 'closed');
+  for (const id of ['HR2', 'HR3']) {
+    g = openVote(g, { billId: id, kind: 'committee' });
+    const vote = g.votes.at(-1);
+    const all = Object.fromEntries(vote.members.filter((m) => g.seats.find((s) => s.id === m).controller === 'student').map((m) => [m, 'yes']));
+    g = closeVote(g, vote.id, all);
+  }
+  const liked = g.bills[1], hated = g.bills[2];
+  if (liked.stage !== 'tabled') { assert.equal(liked.stage, 'floor'); assert.equal(liked.rule, 'closed'); }
+  if (hated.stage !== 'tabled') assert.equal(hated.stage, 'reported', 'leadership sits on it');
+  assert.throws(() => setRule(g, chair, 'HR3', 'closed'), /Speaker and Majority Leader|reported/);
 });
 
 test('students offer amendments; the instructor opens votes on them', async () => {

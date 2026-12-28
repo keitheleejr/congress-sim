@@ -8,18 +8,18 @@ import {
 const chamber = generateChamber({ seed: 2027 });
 const ctx = (extra = {}) => ({ settings: chamber.settings, rules: chamber.rules, ...extra });
 
-test('chamber has 100 seats, exact majority, 30 role seats in order', () => {
+test('chamber has 100 seats, exact majority, bot posts and 30 student seats', () => {
   assert.equal(chamber.seats.length, 100);
   assert.equal(chamber.seats.filter((s) => s.party === 'R').length, 54);
-  const roles = chamber.seats.filter((s) => s.role).sort((a, b) => a.roleOrder - b.roleOrder);
-  assert.equal(roles.length, 30);
-  assert.deepEqual(roles.slice(0, 9).map((s) => s.role), ['speaker', 'majority-leader', 'minority-leader', 'chair-appropriations', 'ranking-appropriations', 'chair-agriculture', 'ranking-agriculture', 'chair-foreign-affairs', 'ranking-foreign-affairs']);
-  // First 14 roles are split between the parties.
-  const first14 = roles.slice(0, 14);
-  assert.equal(first14.filter((s) => s.party === 'R').length, 8);
-  assert.equal(first14.filter((s) => s.role === 'hardliner').length, 3);
-  assert.ok(!roles.some((s) => /whip/.test(s.role)));
-  assert.equal(new Set(chamber.seats.map((s) => s.id)).size, 100);
+  const posts = chamber.seats.filter((s) => s.role && s.roleOrder === null);
+  assert.equal(posts.length, 9);
+  assert.ok(posts.some((s) => s.role === 'speaker' && s.party === 'R'));
+  const student = chamber.seats.filter((s) => s.roleOrder !== null && s.roleOrder !== undefined).sort((a, b) => a.roleOrder - b.roleOrder);
+  assert.equal(student.length, 30);
+  assert.ok(student.every((s) => ['frontliner', 'hardliner', 'problem-solver', 'member'].includes(s.role)));
+  const first14 = student.slice(0, 14);
+  assert.equal(first14.filter((s) => s.party === 'R').length, 7);
+  assert.equal(new Set(first14.map((s) => s.studentCommittee)).size, 3);
 });
 
 test('every committee has its chair and the right size', () => {
@@ -59,7 +59,7 @@ test('a centrist bill backed by both sides passes; an extreme one fails', () => 
 
 test('students who do not vote count as not voting; autopilot seats vote', () => {
   const bill = { id: 'HR4', position: 0.1, statusQuo: 0, cues: {} };
-  const withStudents = chamber.seats.map((s) => (s.role && s.roleOrder < 14 ? { ...s, controller: 'student' } : s));
+  const withStudents = chamber.seats.map((s) => (s.roleOrder !== null && s.roleOrder !== undefined && s.roleOrder < 14 ? { ...s, controller: 'student' } : s));
   const t = tallyVote(withStudents, bill, ctx());
   assert.equal(t.notVoting, 14);
   const auto = { ...chamber, seats: withStudents.map((s) => (s.controller === 'student' ? { ...s, controller: 'autopilot' } : s)) };
