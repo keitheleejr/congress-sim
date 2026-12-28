@@ -11,7 +11,7 @@ export const DEFAULT_SETTINGS = {
   passThreshold: 51, // yes votes needed on the floor
   overrideThreshold: 67, // yes votes needed to override a veto
   senatePivots: [-0.35, 0.35], // filibuster pivots on the -1..+1 scale
-  presidentIdeal: -0.3, // the simulated President's ideal point
+  presidentIdeal: 0.3, // the simulated President's ideal point (+0.3 Republican, -0.3 Democrat)
   vetoDistance: 0.6, // President vetoes bills farther than this from the ideal
   shock: 0.05, // size of the random shock in each bot vote
   favorUnit: 0.1, // utility one "step" of whip spending buys
@@ -72,13 +72,13 @@ export const leanToIdeal = (lean) => clamp(lean / 40, -1, 1);
 
 // Synthetic districts whose safe/lean/toss-up mix roughly matches the House.
 // Replace with real data via districtsFromRows() once a sample is chosen.
-export function syntheticDistricts(n, seed) {
+export function syntheticDistricts(n, seed, tilt = 2) {
   const rand = mulberry32(seed);
   const leans = [];
   for (let i = 0; i < n; i++) {
     // Two-humped distribution: most seats safe, a thin band of toss-ups.
     const side = rand() < 0.5 ? -1 : 1;
-    const lean = 2 + side * (3 + Math.abs(normal(rand, 13))) + normal(rand, 2.5);
+    const lean = tilt + side * (3 + Math.abs(normal(rand, 13))) + normal(rand, 2.5);
     leans.push(Math.round(clamp(lean, -40, 40)));
   }
   leans.sort((a, b) => a - b);
@@ -155,7 +155,8 @@ export const COMMITTEES = {
 export function generateChamber({ seed = 2027, settings = DEFAULT_SETTINGS, roles = ROLE_ORDER, posts = POSTS, districts } = {}) {
   const s = { ...DEFAULT_SETTINGS, ...settings };
   const rand = mulberry32(seed);
-  const ds = districts ?? syntheticDistricts(s.seats, seed + 1);
+  // The district map leans slightly toward whichever party holds the majority.
+  const ds = districts ?? syntheticDistricts(s.seats, seed + 1, s.majorityParty === 'D' ? -2 : 2);
   if (ds.length !== s.seats) throw new Error(`Need ${s.seats} districts, got ${ds.length}`);
   const maj = s.majorityParty;
   const min = maj === 'R' ? 'D' : 'R';

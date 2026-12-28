@@ -48,7 +48,13 @@ function joinCode(rand) {
 
 // roster: ['Ava', 'Ben', ...]. Names fill role seats in ROLE_ORDER (Speaker first).
 export function newGame({ seed = 2027, roster = [], settings = {}, districts, now = 0 } = {}) {
-  const chamber = generateChamber({ seed, settings: { ...DEFAULT_SETTINGS, ...settings }, districts });
+  const s0 = { ...DEFAULT_SETTINGS, ...settings };
+  if (!['R', 'D'].includes(s0.majorityParty)) throw new GameError('Majority party must be R or D');
+  s0.majoritySeats = Math.floor(Number(s0.majoritySeats));
+  if (!(s0.majoritySeats >= 51 && s0.majoritySeats <= 80)) throw new GameError('Majority size must be between 51 and 80 seats');
+  if (settings.presidentParty) s0.presidentIdeal = settings.presidentParty === 'D' ? -0.3 : 0.3;
+  s0.presidentParty = s0.presidentIdeal < 0 ? 'D' : 'R';
+  const chamber = generateChamber({ seed, settings: s0, districts });
   if (roster.length > MAX_STUDENTS) throw new GameError(`At most ${MAX_STUDENTS} students`);
   const students = {};
   const capital = Object.fromEntries(chamber.seats.map((s) => [s.id, CAPITAL_PER_CYCLE[s.role] ?? CAPITAL_PER_CYCLE.default]));
@@ -1030,7 +1036,7 @@ export function viewFor(state, seatId) {
     publicApproval: state.publicApproval,
     history: state.history,
     majorityParty: state.majorityParty,
-    settings: { passThreshold: state.settings.passThreshold, overrideThreshold: state.settings.overrideThreshold },
+    settings: { passThreshold: state.settings.passThreshold, overrideThreshold: state.settings.overrideThreshold, presidentParty: state.settings.presidentParty ?? (state.settings.presidentIdeal < 0 ? 'D' : 'R') },
     seats,
     bills: state.bills.map((b) => ({ ...b, effectiveCues: effectiveCues(state, b) })),
     votes: state.votes.map((v) => ({ ...v, result: v.status === 'closed' ? v.result : null })),

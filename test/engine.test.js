@@ -93,8 +93,11 @@ test('committee markup uses committee members only', () => {
 test('Senate moderates bills outside the pivots; President vetoes far bills', () => {
   assert.deepEqual(senateCheck({ position: 0.1 }, DEFAULT_SETTINGS), { outcome: 'passed', position: 0.1 });
   assert.deepEqual(senateCheck({ position: 0.7 }, DEFAULT_SETTINGS), { outcome: 'amended', position: 0.35 });
-  assert.equal(presidentCheck({ position: 0.35 }, DEFAULT_SETTINGS), 'veto');
+  // Default President is Republican (+0.3): vetoes bills more than 0.6 away.
+  assert.equal(presidentCheck({ position: 0.35 }, DEFAULT_SETTINGS), 'sign');
+  assert.equal(presidentCheck({ position: -0.35 }, DEFAULT_SETTINGS), 'veto');
   assert.equal(presidentCheck({ position: 0.0 }, DEFAULT_SETTINGS), 'sign');
+  assert.equal(presidentCheck({ position: 0.35 }, { ...DEFAULT_SETTINGS, presidentIdeal: -0.3 }), 'veto');
 });
 
 test('centralization index rises with leadership reforms', () => {

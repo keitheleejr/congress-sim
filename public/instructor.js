@@ -52,7 +52,9 @@ function render() {
   $('game').style.display = state ? 'flex' : 'none';
   if (!state) { $('status').textContent = 'No game yet'; return; }
 
-  $('status').textContent = `Cycle ${state.cycle} · ${pub.phaseLabel} · R ${state.seats.filter((s) => s.party === 'R').length}, D ${state.seats.filter((s) => s.party === 'D').length}`;
+  const pres = state.settings.presidentParty ?? (state.settings.presidentIdeal < 0 ? 'D' : 'R');
+  $('status').textContent = `Cycle ${state.cycle} · ${pub.phaseLabel} · R ${state.seats.filter((s) => s.party === 'R').length}, D ${state.seats.filter((s) => s.party === 'D').length} · ${state.majorityParty === 'R' ? 'Republican' : 'Democratic'} majority · ${pres === 'R' ? 'Republican' : 'Democratic'} President`;
+  $('midterm-context').textContent = `${state.majorityParty === 'R' ? 'Republicans' : 'Democrats'} hold the majority; the President is a ${pres === 'R' ? 'Republican' : 'Democrat'}. ${state.majorityParty === pres ? 'The majority is the President\'s party, which usually loses seats at a midterm: try a negative swing.' : 'The majority is the out-party, which usually gains at a midterm: try a positive swing.'}`;
   $('phase-line').textContent = `Now: ${pub.phaseLabel}`;
   $('advance').textContent = NEXT[state.phase];
 
@@ -421,7 +423,8 @@ $('new-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const roster = $('roster').value.split('\n').map((s) => s.trim()).filter(Boolean);
   const confirmReplace = $('new-form').dataset.replace === 'true';
-  api('admin', { method: 'POST', key, body: { type: 'new-game', roster, seed: +$('seed').value || 2027, confirmReplace } })
+  const settings = { majorityParty: $('maj-party').value, majoritySeats: +$('maj-size').value, presidentParty: $('pres-party').value };
+  api('admin', { method: 'POST', key, body: { type: 'new-game', roster, seed: +$('seed').value || 2027, confirmReplace, settings } })
     .then(() => {
       settingUp = false;
       $('new-form').dataset.replace = '';

@@ -88,8 +88,8 @@ test('one full cycle: centrist bill becomes law and the sponsor scores', () => {
   assert.equal(g.phase, 'outcomes');
 });
 
-test('the Senate moderates and the President vetoes a far-right bill', () => {
-  const { g, billId } = playCycle(newGame({ roster }), { position: 0.6 });
+test('the Senate moderates and a Republican President vetoes a far-left bill', () => {
+  const { g, billId } = playCycle(newGame({ roster }), { position: -0.6 });
   const bill = g.bills.find((b) => b.id === billId);
   assert.ok(['vetoed', 'failed', 'tabled'].includes(bill.stage), bill.stage);
 });
@@ -498,4 +498,16 @@ test('hardliner demands block a clean CR until an amendment moves it their way',
   g.bills[0].position = Math.round((g.bills[0].statusQuo + (g.majorityParty === 'R' ? 0.1 : -0.1)) * 100) / 100;
   const deal = whipCount(g, 'HR1');
   for (const id of hardBots) assert.equal(deal.members.find((m) => m.id === id).vote, 'yes', id);
+});
+
+test('a Democratic majority with a Republican President', () => {
+  const g = newGame({ roster, settings: { majorityParty: 'D', majoritySeats: 55, presidentParty: 'R' } });
+  assert.equal(g.majorityParty, 'D');
+  assert.equal(g.seats.filter((s) => s.party === 'D').length, 55);
+  assert.equal(g.seats.find((s) => s.role === 'speaker').party, 'D');
+  assert.equal(g.seats.find((s) => s.role === 'chair-agriculture').party, 'D');
+  assert.ok(g.settings.presidentIdeal > 0);
+  // Student seats still alternate, starting with the majority.
+  assert.equal(g.seats.find((s) => s.studentId === 'st1').party, 'D');
+  assert.throws(() => newGame({ roster, settings: { majoritySeats: 50 } }), /between 51 and 80/);
 });

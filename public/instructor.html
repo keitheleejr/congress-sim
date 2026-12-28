@@ -33,6 +33,12 @@
       <form id="new-form">
         <label for="roster">Roster</label>
         <textarea id="roster" placeholder="Ava Jones&#10;Ben Smith"></textarea>
+        <div class="stat-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+          <div><label for="maj-party">Majority party</label><select id="maj-party"><option value="R">Republicans</option><option value="D">Democrats</option></select></div>
+          <div><label for="maj-size">Majority seats (of 100)</label><input id="maj-size" type="number" min="51" max="80" value="54"></div>
+          <div><label for="pres-party">President's party</label><select id="pres-party"><option value="R">Republican</option><option value="D">Democrat</option></select></div>
+        </div>
+        <p class="muted" style="margin:6px 0 0">Match the real House when you set up a semester. Bots hold the majority's leadership posts and chairs; the President's party decides which bills get vetoed, and it is usually the party that loses seats at a midterm.</p>
         <label for="seed">Chamber seed <span class="muted">(any whole number; the same seed gives the same chamber)</span></label>
         <input id="seed" type="number" value="2027">
         <div class="row" style="margin-top:14px"><button class="btn primary" type="submit">Create the House</button><button class="btn hidden" id="cancel-new" type="button">Cancel, keep the current game</button></div>
@@ -116,6 +122,7 @@
 
       <section class="card">
         <h2>Midterm election</h2>
+        <p class="muted" id="midterm-context" style="margin:0 0 6px"></p>
         <label for="swing">National swing toward the majority party (points; negative hurts it)</label>
         <input id="swing" type="number" value="-2" step="0.5">
         <div class="row" style="margin-top:10px"><button class="btn danger" id="midterm" type="button">Hold the midterm</button></div>
