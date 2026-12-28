@@ -84,8 +84,8 @@ function render() {
 }
 
 const POSTS = {
-  maj: ['speaker', 'majority-leader', 'majority-whip', 'chair-rules', 'chair-appropriations', 'chair-agriculture'],
-  min: ['minority-leader', 'minority-whip', 'ranking-rules', 'ranking-appropriations', 'ranking-agriculture'],
+  maj: ['speaker', 'majority-leader', 'chair-rules', 'chair-appropriations', 'chair-agriculture'],
+  min: ['minority-leader', 'ranking-rules', 'ranking-appropriations', 'ranking-agriculture'],
 };
 
 function renderPosts() {

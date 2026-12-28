@@ -201,7 +201,7 @@ function renderVote(mySeat) {
     act({ type: 'ballot', voteId: open.id, choice: b.dataset.choice }, `Voted ${b.dataset.choice}`)));
 }
 
-const WHIP_ROLES = ['speaker', 'majority-leader', 'majority-whip', 'minority-leader', 'minority-whip'];
+const WHIP_ROLES = ['speaker', 'majority-leader', 'minority-leader']; // leaders whip
 let whipBill = null;
 
 async function renderWhip(mySeat) {

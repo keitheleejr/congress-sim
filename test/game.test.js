@@ -220,7 +220,6 @@ test('a midterm that flips the House reorganizes leadership and committees', asy
   let g = newGame({ roster });
   const before = Object.fromEntries(g.seats.filter((s) => s.role).map((s) => [s.role + s.id, s]));
   const minLeader = g.seats.find((s) => s.role === 'minority-leader');
-  const minWhip = g.seats.find((s) => s.role === 'minority-whip');
   const speaker = g.seats.find((s) => s.role === 'speaker');
   const apChair = g.seats.find((s) => s.role === 'chair-appropriations');
   const apRank = g.seats.find((s) => s.role === 'ranking-appropriations');
@@ -232,20 +231,21 @@ test('a midterm that flips the House reorganizes leadership and committees', asy
   g.minorityParty = oldMaj;
   const changes = organizeHouse(g, oldMaj);
   const role = (id) => g.seats.find((s) => s.id === id).role;
+  const majLeader = before[Object.keys(before).find((k) => k.startsWith('majority-leader'))];
   assert.equal(role(minLeader.id), 'speaker', changes.join('; '));
-  assert.equal(role(minWhip.id), 'majority-leader');
   assert.equal(role(speaker.id), 'minority-leader');
+  assert.equal(role(majLeader.id), 'member');
   assert.equal(role(apChair.id), 'ranking-appropriations');
   assert.equal(role(apRank.id), 'chair-appropriations');
-  assert.ok(changes.some((c) => /Majority Whip is vacant/.test(c)));
+  assert.ok(changes.some((c) => /Majority Leader is vacant/.test(c)));
   // Committee ratios follow the new majority.
   const ap = g.seats.filter((s) => s.committees.includes('appropriations'));
   assert.equal(ap.length, 13);
   assert.ok(ap.filter((s) => s.party === g.majorityParty).length > ap.length / 2);
   // Instructor fills the vacancy; majority-only posts are refused for the minority.
   const newMajBot = g.seats.find((s) => s.party === g.majorityParty && !s.role);
-  g = assignRole(g, newMajBot.id, 'majority-whip');
-  assert.equal(g.seats.find((s) => s.id === newMajBot.id).role, 'majority-whip');
+  g = assignRole(g, newMajBot.id, 'majority-leader');
+  assert.equal(g.seats.find((s) => s.id === newMajBot.id).role, 'majority-leader');
   const minSeat = g.seats.find((s) => s.party !== g.majorityParty && !s.role);
   assert.throws(() => assignRole(g, minSeat.id, 'speaker'), /majority party/);
 });

@@ -102,12 +102,11 @@ export function districtsFromRows(rows) {
 // Every role seat, in the order students fill them. A class of N students takes the first N;
 // the rest stay with bots (a bot Speaker or chair gives no cues). Up to 30 students.
 export const ROLE_ORDER = [
+  // Leaders whip their own parties; there are no separate whip posts.
   // Leadership and committee posts alternate majority, minority so both parties have students.
   { role: 'speaker', party: 'maj', pick: 'safe' },
   { role: 'majority-leader', party: 'maj', pick: 'safe' },
   { role: 'minority-leader', party: 'min', pick: 'safe' },
-  { role: 'majority-whip', party: 'maj', pick: 'safe' },
-  { role: 'minority-whip', party: 'min', pick: 'safe' },
   { role: 'chair-rules', party: 'maj', pick: 'safe', committee: 'rules' },
   { role: 'ranking-rules', party: 'min', pick: 'safe', committee: 'rules' },
   { role: 'chair-appropriations', party: 'maj', pick: 'safe', committee: 'appropriations' },
@@ -117,13 +116,15 @@ export const ROLE_ORDER = [
   { role: 'frontliner', party: 'maj', pick: 'vulnerable' },
   { role: 'frontliner', party: 'min', pick: 'vulnerable' },
   { role: 'hardliner', party: 'maj', pick: 'extreme' },
-  // 15-20
-  { role: 'problem-solver', party: 'min', pick: 'moderate' },
-  { role: 'problem-solver', party: 'maj', pick: 'moderate' },
   { role: 'hardliner', party: 'min', pick: 'extreme' },
   { role: 'hardliner', party: 'maj', pick: 'extreme' },
-  { role: 'frontliner', party: 'min', pick: 'vulnerable' },
+  // 15-20
+  { role: 'problem-solver', party: 'min', pick: 'moderate' },
+  { role: 'hardliner', party: 'maj', pick: 'extreme' },
+  { role: 'problem-solver', party: 'maj', pick: 'moderate' },
+  { role: 'hardliner', party: 'min', pick: 'extreme' },
   { role: 'frontliner', party: 'maj', pick: 'vulnerable' },
+  { role: 'frontliner', party: 'min', pick: 'vulnerable' },
   // 21-30: rank-and-file members, alternating parties
   ...Array.from({ length: 10 }, (_, i) => ({ role: 'member', party: i % 2 ? 'min' : 'maj', pick: 'safe' })),
 ];
@@ -333,16 +334,14 @@ export function fennoScore({ reelection, policy, influence }, weights) {
 
 export const CAPITAL_PER_CYCLE = {
   speaker: 10,
-  'majority-leader': 6,
+  'majority-leader': 8,
   'chair-appropriations': 6,
   'chair-rules': 6,
   'chair-agriculture': 6,
-  'minority-leader': 6,
-  'minority-whip': 5,
+  'minority-leader': 8,
   'ranking-appropriations': 4,
   'ranking-agriculture': 4,
   'ranking-rules': 4,
-  'majority-whip': 5,
   default: 2,
 };
 

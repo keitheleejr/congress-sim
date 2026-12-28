@@ -74,7 +74,7 @@ export async function handle(req, { store, env, now = Date.now() }) {
       const billId = url.searchParams.get('bill');
       const bill = value.bills.find((b) => b.id === billId);
       if (!bill) throw new G.GameError('No such bill', 404);
-      if (!seatId || !G.canWhip(value, seatId, bill)) throw new G.GameError('Only party leaders, whips, and the bill\'s chair and ranking member see the whip count', 403);
+      if (!seatId || !G.canWhip(value, seatId, bill)) throw new G.GameError('Only party leaders and the bill\'s chair and ranking member see the whip count', 403);
       return json(G.whipCount(value, billId));
     }
 

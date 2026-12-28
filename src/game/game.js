@@ -533,7 +533,7 @@ export function holdMidterm(state0, { swingToMajority = -2 } = {}, now = 0) {
 
 // ---------- Organizing a new Congress ----------
 
-const LEADERSHIP = { maj: ['speaker', 'majority-leader', 'majority-whip'], min: ['minority-leader', 'minority-whip'] };
+const LEADERSHIP = { maj: ['speaker', 'majority-leader'], min: ['minority-leader'] };
 const MAJ_ROLES = new Set([...LEADERSHIP.maj, ...Object.keys(COMMITTEES).map((c) => `chair-${c}`)]);
 const MIN_ROLES = new Set([...LEADERSHIP.min, ...Object.keys(COMMITTEES).map((c) => `ranking-${c}`)]);
 const describe = (state, seat) => (seat.studentId ? state.students[seat.studentId].name : `${seat.districtName} (bot)`);
@@ -604,8 +604,7 @@ function rebalanceCommittee(state, key) {
 }
 
 const TITLES = {
-  speaker: 'Speaker', 'majority-leader': 'Majority Leader', 'majority-whip': 'Majority Whip',
-  'minority-leader': 'Minority Leader', 'minority-whip': 'Minority Whip',
+  speaker: 'Speaker', 'majority-leader': 'Majority Leader', 'minority-leader': 'Minority Leader',
 };
 const titleOf = (role) => TITLES[role] ?? role;
 
@@ -636,7 +635,7 @@ export function assignRole(state0, seatId, role, now = 0) {
 export function viewFor(state, seatId) {
   const showBotParams = state.cycle > 1;
   const seats = state.seats.map((s) => {
-    // Price is public from day one: whips need it. Ideology and loyalty show from cycle 2.
+    // Price is public from day one: leaders need it to whip. Ideology and loyalty show from cycle 2.
     const pub = { id: s.id, districtName: s.districtName, lean: s.lean, party: s.party, role: s.role, controller: s.controller, committees: s.committees, approval: s.approval, price: s.price };
     if (showBotParams || s.id === seatId) Object.assign(pub, { ideology: s.ideology, loyalty: s.loyalty, vulnerability: s.vulnerability, price: s.price });
     const st = s.studentId ? state.students[s.studentId] : null;
@@ -677,7 +676,7 @@ export function viewFor(state, seatId) {
 
 // ---------- Whip count ----------
 
-export const WHIP_ROLES = ['speaker', 'majority-leader', 'majority-whip', 'minority-leader', 'minority-whip'];
+export const WHIP_ROLES = ['speaker', 'majority-leader', 'minority-leader']; // leaders whip
 
 export function canWhip(state, seatId, bill) {
   const seat = seatOf(state, seatId);
