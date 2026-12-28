@@ -4,7 +4,8 @@ const $ = (id) => document.getElementById(id);
 let code = localStorage.getItem('cs-code');
 let view = null;
 // A form someone is typing in is never redrawn under them.
-const inUse = (el) => el.contains(document.activeElement) && document.activeElement !== document.body;
+// Only a field someone is typing in or choosing from blocks a redraw; a clicked button does not.
+const inUse = (el) => { const a = document.activeElement; return !!a && el.contains(a) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(a.tagName) && a.type !== 'file'; };
 
 async function join(c) {
   const r = await api('join', { method: 'POST', body: { code: c } });

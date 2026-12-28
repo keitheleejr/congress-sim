@@ -6,12 +6,14 @@ let state = null;
 let pub = null;
 
 const NEXT = { setup: 'Start cycle 1: introduction', introduction: 'Go to committee markup', committee: 'Go to Rules and whipping', rules: 'Go to the floor', floor: 'Go to outcomes', outcomes: 'Start the next cycle' };
-const inUse = (el) => el.contains(document.activeElement) && document.activeElement !== document.body;
+// Only a field someone is typing in or choosing from blocks a redraw; a clicked button does not.
+const inUse = (el) => { const a = document.activeElement; return !!a && el.contains(a) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(a.tagName) && a.type !== 'file'; };
 
 async function admin(body, ok) {
   try {
     const r = await api('admin', { method: 'POST', key, body });
     if (ok) toast(ok);
+    document.activeElement?.blur();
     await refresh();
     return r;
   } catch (err) { toast(err.message, true); }
