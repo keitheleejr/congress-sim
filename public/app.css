@@ -68,6 +68,7 @@ td { padding: 10px 8px; border-bottom: 1px solid var(--line-soft); vertical-alig
 .pill.committee { background: #E6F2EC; color: #1D5B3B; }
 .pill.reported, .pill.floor { background: #E3ECF8; color: #163A69; }
 .pill.law { background: #1D5B3B; color: #fff; }
+.pill.withdrawn { background: #EEF1F4; color: #55616D; }
 .pill.failed, .pill.tabled, .pill.vetoed, .pill.vetoed-final, .pill.died { background: #F6E3DA; color: #7A2E0B; }
 .party-R { color: var(--rep); font-weight: 600; }
 .party-D { color: var(--dem); font-weight: 600; }

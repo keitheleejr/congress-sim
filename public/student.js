@@ -116,26 +116,46 @@ function renderRest() {
   renderResults();
 }
 
+let editing = null; // bill id the sponsor is revising
+
 function renderIntro(mySeat) {
   const card = $('intro-card');
-  if (view.phase !== 'introduction' || !mySeat) { card.classList.add('hidden'); return; }
+  if (view.phase !== 'introduction' || !mySeat) { card.classList.add('hidden'); editing = null; return; }
   card.classList.remove('hidden');
-  const mineCount = view.bills.filter((b) => b.sponsor === mySeat.id && b.cycle === view.cycle).length;
-  if (inUse(card)) return;
-  card.innerHTML = `<h2>Introduce a bill</h2><p class="muted">${mineCount} of 2 used this cycle.</p>
+  if (inUse(card) && card.dataset.mode === (editing ?? 'new')) return;
+  const bill = editing ? view.bills.find((b) => b.id === editing && b.stage === 'committee') : null;
+  if (editing && !bill) editing = null;
+  card.dataset.mode = editing ?? 'new';
+  const mineCount = view.bills.filter((b) => b.sponsor === mySeat.id && b.cycle === view.cycle && b.stage !== 'withdrawn').length;
+  const v = bill ?? { title: '', committee: 'agriculture', position: 0 };
+  card.innerHTML = `<h2>${bill ? `Revise ${esc(bill.num)}` : 'Introduce a bill'}</h2>
+    <p class="muted">${bill ? 'Changes clear the cues already given, so leaders and chairs will need to set them again.' : `${mineCount} of 2 used this cycle.`}</p>
     <form id="iform">
-      <label for="bt">Title</label><input id="bt" type="text" maxlength="80" required>
-      <label for="bc">Committee</label><select id="bc"><option value="agriculture">Agriculture</option><option value="appropriations">Appropriations</option></select>
-      <label for="bp">Position: <span id="bpv">0.00</span> <span class="muted">(left −1 to right +1)</span></label>
-      <input id="bp" type="range" min="-1" max="1" step="0.05" value="0">
-      <div class="row" style="margin-top:12px"><button class="btn primary" type="submit" ${mineCount >= 2 ? 'disabled' : ''}>Introduce</button></div>
+      <label for="bt">Title</label><input id="bt" type="text" maxlength="80" required value="${esc(v.title)}">
+      <label for="bc">Committee</label><select id="bc">
+        <option value="agriculture" ${v.committee === 'agriculture' ? 'selected' : ''}>Agriculture</option>
+        <option value="appropriations" ${v.committee === 'appropriations' ? 'selected' : ''}>Appropriations</option></select>
+      <label for="bp">Position: <span id="bpv">${fmtPos(v.position)}</span> <span class="muted">(left −1 to right +1)</span></label>
+      <input id="bp" type="range" min="-1" max="1" step="0.05" value="${v.position}">
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" type="submit" ${!bill && mineCount >= 2 ? 'disabled' : ''}>${bill ? 'Save changes' : 'Introduce'}</button>
+        ${bill ? '<button class="btn" type="button" id="bcancel">Cancel</button>' : ''}
+      </div>
     </form>`;
   const f = $('iform');
   $('bp').addEventListener('input', () => ($('bpv').textContent = fmtPos(+$('bp').value)));
+  if (bill) $('bcancel').onclick = () => { editing = null; document.activeElement?.blur(); renderIntro(mySeat); };
   f.addEventListener('submit', (e) => {
     e.preventDefault();
-    act({ type: 'introduce', bill: { title: $('bt').value, committee: $('bc').value, position: +$('bp').value } }, 'Bill introduced');
+    const data = { title: $('bt').value, committee: $('bc').value, position: +$('bp').value };
+    if (bill) { const id = editing; editing = null; act({ type: 'edit-bill', billId: id, bill: data }, 'Bill revised'); }
+    else act({ type: 'introduce', bill: data }, 'Bill introduced');
   });
+}
+
+function sponsorControls(bill, mySeat) {
+  if (view.phase !== 'introduction' || bill.stage !== 'committee' || bill.sponsor !== mySeat?.id) return '';
+  return `<div class="row" style="margin-top:6px"><button class="btn small" data-edit="${bill.id}" type="button">Revise</button><button class="btn small danger" data-withdraw="${bill.id}" type="button">Withdraw</button></div>`;
 }
 
 function renderSpend() {
@@ -213,7 +233,7 @@ async function renderWhip(mySeat) {
 }
 
 function renderScale(me) {
-  const live = view.bills.filter((b) => b.cycle === view.cycle && !['tabled', 'died'].includes(b.stage));
+  const live = view.bills.filter((b) => b.cycle === view.cycle && !['tabled', 'died', 'withdrawn'].includes(b.stage));
   const marks = live.map((b, i) => ({ label: b.num, p: b.position, color: '#3E6FB0', below: i % 2 === 0 }));
   if (me) marks.push({ label: 'You', p: me.ideology, color: '#15202B', below: false, bold: true });
   const pct = (p) => ((p + 1) / 2) * 100;
@@ -252,12 +272,18 @@ function renderBills(mySeat) {
   const cueKind = view.rules.cueSource === 'leader' ? 'leader' : 'chair';
   $('bills').innerHTML = `<thead><tr><th>Bill</th><th>Committee</th><th>Stage</th><th>Position</th><th>Cues (${cueKind === 'leader' ? 'party leaders' : 'chair / ranking'})</th></tr></thead><tbody>
     ${bills.map((b) => `<tr>
-      <td><div style="font-weight:600">${esc(b.num)} ${esc(b.title)}</div><div class="muted">Sponsor: ${esc(seatName(b.sponsor))} · cycle ${b.cycle}</div>${cueControls(b, mySeat)}${ruleControls(b, mySeat)}${bypassControls(b, mySeat)}</td>
+      <td><div style="font-weight:600">${esc(b.num)} ${esc(b.title)}</div><div class="muted">Sponsor: ${esc(seatName(b.sponsor))} · cycle ${b.cycle}</div>${sponsorControls(b, mySeat)}${cueControls(b, mySeat)}${ruleControls(b, mySeat)}${bypassControls(b, mySeat)}</td>
       <td>${COMMITTEE_LABELS[b.committee]}</td>
       <td><span class="pill ${b.stage}">${STAGE_LABELS[b.stage] ?? b.stage}</span>${b.rule ? `<div class="muted">${b.rule} rule</div>` : ''}</td>
       <td style="font-variant-numeric:tabular-nums">${fmtPos(b.position)}</td>
       <td class="muted">R ${cueText(b.cues?.[cueKind]?.R)}<br>D ${cueText(b.cues?.[cueKind]?.D)}</td>
     </tr>`).join('') || '<tr><td colspan="5" class="muted">No bills yet.</td></tr>'}</tbody>`;
+  $('bills').querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
+    editing = b.dataset.edit; renderIntro(mySeat); $('intro-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }));
+  $('bills').querySelectorAll('[data-withdraw]').forEach((b) => b.addEventListener('click', () => {
+    if (confirm('Withdraw this bill? It frees one of your two bill slots for this cycle.')) act({ type: 'withdraw-bill', billId: b.dataset.withdraw }, 'Bill withdrawn');
+  }));
   $('bills').querySelectorAll('[data-cue]').forEach((b) => b.addEventListener('click', () => act({ type: 'cue', billId: b.dataset.bill, cue: +b.dataset.cue }, 'Cue set')));
   $('bills').querySelectorAll('[data-rule]').forEach((b) => b.addEventListener('click', () => act({ type: 'rule', billId: b.dataset.bill, rule: b.dataset.rule }, 'Rule set')));
   $('bills').querySelectorAll('[data-bypass]').forEach((b) => b.addEventListener('click', () => act({ type: 'bypass', billId: b.dataset.bypass }, 'Sent to the floor')));

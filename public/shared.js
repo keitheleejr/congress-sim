@@ -34,7 +34,7 @@ export const roleLabel = (r) => ROLE_LABELS[r] ?? 'Member';
 export const COMMITTEE_LABELS = { appropriations: 'Appropriations', agriculture: 'Agriculture', rules: 'Rules' };
 export const STAGE_LABELS = {
   committee: 'In committee', reported: 'Reported', floor: 'On the floor', law: 'Law', failed: 'Failed', tabled: 'Tabled',
-  vetoed: 'Vetoed', 'vetoed-final': 'Veto sustained', died: 'Died',
+  vetoed: 'Vetoed', 'vetoed-final': 'Veto sustained', died: 'Died', withdrawn: 'Withdrawn',
 };
 
 // Semicircle seating chart. seats: array in left-to-right order. style(seat) -> { fill, ring }

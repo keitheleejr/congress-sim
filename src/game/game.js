@@ -177,7 +177,7 @@ function endCycle(state) {
   const passed = state.bills.filter((b) => b.cycle === state.cycle && b.stage === 'law').length;
   state.history.push({ cycle: state.cycle, centralization: state.centralization, billsPassed: passed, publicApproval: state.publicApproval });
   // Bills that did not finish this cycle die, as at the end of a session.
-  for (const b of state.bills) if (b.cycle === state.cycle && !['law', 'vetoed', 'vetoed-final', 'failed', 'tabled'].includes(b.stage)) b.stage = 'died';
+  for (const b of state.bills) if (b.cycle === state.cycle && !['law', 'vetoed', 'vetoed-final', 'failed', 'tabled', 'withdrawn'].includes(b.stage)) b.stage = 'died';
 }
 
 // ---------- Bills ----------
@@ -187,7 +187,7 @@ export function introduceBill(state0, seatId, { title, committee, position, proj
   if (state.phase !== 'introduction') throw new GameError('Bills can be introduced only in Session 1');
   const seat = seatOf(state, seatId);
   if (!COMMITTEES[committee] || committee === 'rules') throw new GameError('Pick Appropriations or Agriculture');
-  const mine = state.bills.filter((b) => b.sponsor === seatId && b.cycle === state.cycle).length;
+  const mine = state.bills.filter((b) => b.sponsor === seatId && b.cycle === state.cycle && b.stage !== 'withdrawn').length;
   if (mine >= BILLS_PER_MEMBER_PER_CYCLE) throw new GameError(`Limit is ${BILLS_PER_MEMBER_PER_CYCLE} bills per cycle`);
   const t = String(title ?? '').trim().slice(0, 80);
   if (!t) throw new GameError('Give the bill a title');
@@ -211,6 +211,48 @@ export function introduceBill(state0, seatId, { title, committee, position, proj
   };
   state.bills.push(bill);
   log(state, now, `${bill.num} ${bill.title} introduced`);
+  return state;
+}
+
+// Sponsors may revise or pull their own bill until committee markup begins.
+function sponsorEditable(state, seatId, billId) {
+  const bill = billOf(state, billId);
+  if (bill.sponsor !== seatId) throw new GameError('Only the sponsor can change this bill', 403);
+  if (state.phase !== 'introduction' || bill.stage !== 'committee') throw new GameError('Bills can be changed only in Session 1, before markup. After that, use an amendment.');
+  return bill;
+}
+
+export function editBill(state0, seatId, billId, { title, committee, position }, now = 0) {
+  const state = clone(state0);
+  const bill = sponsorEditable(state, seatId, billId);
+  if (title !== undefined) {
+    const t = String(title).trim().slice(0, 80);
+    if (!t) throw new GameError('Give the bill a title');
+    bill.title = t;
+  }
+  if (committee !== undefined) {
+    if (!COMMITTEES[committee] || committee === 'rules') throw new GameError('Pick Appropriations or Agriculture');
+    bill.committee = committee;
+    bill.statusQuo = state.settings.statusQuo?.[committee] ?? 0;
+  }
+  if (position !== undefined) {
+    const pos = Math.round(clamp(Number(position), -1, 1) * 100) / 100;
+    if (Number.isNaN(pos)) throw new GameError('Position must be a number from -1 to +1');
+    bill.position = pos;
+  }
+  bill.cues = { chair: {}, leader: {} }; // a changed bill needs fresh cues
+  delete state.favors[billId];
+  bill.history.push({ cycle: state.cycle, text: `Revised by sponsor: now at ${bill.position}` });
+  log(state, now, `${bill.num} revised by its sponsor`);
+  return state;
+}
+
+export function withdrawBill(state0, seatId, billId, now = 0) {
+  const state = clone(state0);
+  const bill = sponsorEditable(state, seatId, billId);
+  bill.stage = 'withdrawn';
+  bill.history.push({ cycle: state.cycle, text: 'Withdrawn by sponsor' });
+  log(state, now, `${bill.num} withdrawn by its sponsor`);
   return state;
 }
 

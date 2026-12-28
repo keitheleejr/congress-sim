@@ -193,3 +193,24 @@ test('prices are public from cycle 1; ideology is not', () => {
   assert.ok(bot.price > 0);
   assert.equal(bot.ideology, undefined);
 });
+
+test('sponsor can revise or withdraw a bill only before markup', async () => {
+  const { editBill, withdrawBill } = await import('../src/game/game.js');
+  let g = advancePhase(newGame({ roster }));
+  const id = seatByRole(g, 'frontliner');
+  const other = seatByRole(g, 'speaker');
+  g = introduceBill(g, id, { title: 'A', committee: 'agriculture', position: 0.5 });
+  g = introduceBill(g, id, { title: 'B', committee: 'agriculture', position: 0.1 });
+  assert.throws(() => editBill(g, other, 'HR1', { position: 0 }), /Only the sponsor/);
+  g = editBill(g, id, 'HR1', { title: 'A, revised', position: 0.2, committee: 'appropriations' });
+  assert.deepEqual([g.bills[0].title, g.bills[0].position, g.bills[0].committee], ['A, revised', 0.2, 'appropriations']);
+  // Withdrawing frees a slot.
+  g = withdrawBill(g, id, 'HR2');
+  assert.equal(g.bills[1].stage, 'withdrawn');
+  g = introduceBill(g, id, { title: 'C', committee: 'agriculture', position: 0 });
+  assert.equal(g.bills.length, 3);
+  // Locked once markup starts.
+  g = advancePhase(g);
+  assert.throws(() => editBill(g, id, 'HR1', { position: 0 }), /before markup/);
+  assert.throws(() => withdrawBill(g, id, 'HR1'), /before markup/);
+});
