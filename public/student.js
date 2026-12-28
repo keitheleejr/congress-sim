@@ -427,35 +427,60 @@ function renderMoodCard() {
     <p class="muted" style="margin:8px 0 0">Generic ballot = which party voters prefer for the House, and by how much. ${maj} hold the majority. The mood on election day shapes the ${view.settings?.electionType === 'general' ? 'general election' : 'midterm'} that ends the game.</p>`;
 }
 
-// A pop-up for each national mood shift the student hasn't seen yet.
+// One pop-up for news the student hasn't seen yet: any national mood shift first, then any events below it.
 function renderMoodAlert(mySeat) {
+  const dlg = $('mood-dlg');
+  if (dlg.open || $('outcomes').open) return; // wait until the cycle summary is closed
   const md = view.mood ?? {};
   const hist = md.history ?? [];
   const count = md.count ?? hist.length;
-  if (!count) return;
-  const key = `cs-mood-seen-${code}`;
-  const seen = Number(localStorage.getItem(key));
-  const dlg = $('mood-dlg');
-  if (dlg.open || $('outcomes').open) return; // wait until the cycle summary is closed
-  if (Number.isFinite(seen) && localStorage.getItem(key) !== null && seen >= count) return;
-  const unseen = localStorage.getItem(key) === null ? 1 : Math.min(count - seen, hist.length);
-  const items = hist.slice(-unseen);
-  const first = items[0];
-  const presBefore = first.president - first.dp;
-  const majBefore = first.majority - first.dm;
-  const last = items.at(-1);
-  const presWord = md.presidentParty === 'D' ? 'Democratic' : 'Republican';
-  const arrow = (a, b) => (a === b ? 'unchanged' : `${a} → ${b}`);
-  let home = 0;
-  if (mySeat) for (const h of items) { if (mySeat.party === md.presidentParty) home += Math.round(h.dp / 2); if (mySeat.party === view.majorityParty) home += Math.round(h.dm / 2); }
-  $('mood-dlg-body').innerHTML = `<div class="eyebrow" style="color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase">National mood${items.length > 1 ? ` · ${items.length} updates` : ''}</div>
-    ${items.map((h) => `<h2 id="mood-dlg-title" style="font-size:22px;margin-top:8px">${esc(h.title)}</h2>${h.text ? `<p style="margin:6px 0 0">${esc(h.text)}</p>` : ''}`).join('')}
+  const moodKey = `cs-mood-seen-${code}`;
+  const evKey = `cs-events-seen-${code}`;
+  const moodSeenRaw = localStorage.getItem(moodKey);
+  const evSeenRaw = localStorage.getItem(evKey);
+
+  // Mood: first visit shows only the latest shift.
+  const moodUnseen = !count ? 0 : moodSeenRaw === null ? 1 : Math.max(0, Math.min(count - Number(moodSeenRaw), hist.length));
+  const items = moodUnseen ? hist.slice(-moodUnseen) : [];
+
+  // Events that reach me; first visit shows only this cycle's.
+  const reach = view.events.filter((e) => !e.targets?.length || e.targets.includes(mySeat?.id));
+  const lastAt = Math.max(0, ...view.events.map((e) => e.at ?? 0));
+  const events = reach.filter((e) => (evSeenRaw === null ? e.cycle === view.cycle : (e.at ?? 0) > Number(evSeenRaw)));
+
+  if (!items.length && !events.length) {
+    if (moodSeenRaw === null) localStorage.setItem(moodKey, String(count));
+    if (evSeenRaw === null) localStorage.setItem(evKey, String(lastAt));
+    return;
+  }
+
+  let moodHtml = '';
+  if (items.length) {
+    const first = items[0];
+    const last = items.at(-1);
+    const presBefore = first.president - first.dp;
+    const majBefore = first.majority - first.dm;
+    const presWord = md.presidentParty === 'D' ? 'Democratic' : 'Republican';
+    let home = 0;
+    if (mySeat) for (const h of items) { if (mySeat.party === md.presidentParty) home += Math.round(h.dp / 2); if (mySeat.party === view.majorityParty) home += Math.round(h.dm / 2); }
+    moodHtml = `<div class="eyebrow" style="color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase">National mood${items.length > 1 ? ` · ${items.length} updates` : ''}</div>
+    ${items.map((h) => `<h2 style="font-size:22px;margin-top:8px">${esc(h.title)}</h2>${h.text ? `<p style="margin:6px 0 0">${esc(h.text)}</p>` : ''}`).join('')}
     <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:16px">
       <div class="stat"><div class="k">President's approval (${presWord})</div><div class="v">${last.president}%</div><div class="muted" style="font-size:13px">${presBefore === last.president ? 'unchanged' : `was ${presBefore}% (${deltaSpan(last.president - presBefore)})`}</div></div>
       <div class="stat"><div class="k">Generic ballot</div><div class="v">${ballotLabel(last.majority, view.majorityParty)}</div><div class="muted" style="font-size:13px">${majBefore === last.majority ? 'unchanged' : `was ${ballotLabel(majBefore, view.majorityParty)}`}</div></div>
     </div>
     ${mySeat ? `<p style="margin:14px 0 0">${home ? `Your approval back home: ${deltaSpan(home)}. ${mySeat.party === md.presidentParty ? 'You share the President\'s party, so the President\'s standing rubs off on you. ' : ''}${mySeat.party === view.majorityParty ? 'Your party runs the House, so voters judge you by how it\'s doing.' : ''}` : 'Your approval back home didn\'t move this time.'}</p>` : ''}`;
-  localStorage.setItem(key, String(count));
+  }
+
+  const eventHtml = events.map((e) => {
+    const hitMe = e.targets?.includes(mySeat?.id);
+    const effects = hitMe && (e.approval || e.capital) ? `<p class="muted" style="margin:6px 0 0">Your district: ${e.approval ? `approval ${deltaSpan(e.approval)}` : ''}${e.approval && e.capital ? ' · ' : ''}${e.capital ? `capital ${deltaSpan(e.capital)}` : ''}</p>` : '';
+    return `<div class="card alert" style="margin-top:14px;padding:14px 16px"><div class="muted" style="color:var(--warn);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.06em">${hitMe ? 'Event · your district' : 'Event'}</div><h3 style="margin-top:4px;font-size:18px">${esc(e.title)}</h3>${e.text ? `<p style="margin:6px 0 0">${esc(e.text)}</p>` : ''}${e.private ? '<p class="muted" style="margin:6px 0 0">Only you and your faction see this.</p>' : ''}${effects}</div>`;
+  }).join('');
+
+  $('mood-dlg-body').innerHTML = `<h2 id="mood-dlg-title" class="sr-only" style="position:absolute;left:-9999px">This week's news</h2>${moodHtml}${moodHtml && eventHtml ? '<hr style="border:none;border-top:1px solid var(--line);margin:18px 0 0">' : ''}${eventHtml.replace('margin-top:14px', moodHtml ? 'margin-top:16px' : 'margin-top:0')}`;
+  localStorage.setItem(moodKey, String(count));
+  localStorage.setItem(evKey, String(lastAt));
   dlg.showModal();
 }
 
