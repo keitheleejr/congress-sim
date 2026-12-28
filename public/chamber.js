@@ -65,21 +65,12 @@ async function refresh() {
   $('yes').textContent = r ? r.yes : '–';
   $('no').textContent = r ? r.no : '–';
   $('nv').textContent = r ? r.notVoting + r.present : '–';
-  const count = (p) => v.seats.filter((s) => s.party === p).length;
   $('byparty').innerHTML = `<thead><tr><th>Party</th><th style="text-align:right">Yes</th><th style="text-align:right">No</th><th style="text-align:right">NV</th></tr></thead><tbody>
     ${['R', 'D'].map((p) => {
       const bp = r?.byParty?.[p];
-      return `<tr><td>${p === 'R' ? 'Republicans' : 'Democrats'} (${count(p)})${p === v.majorityParty ? ' · majority' : ''}</td>
+      return `<tr><td>${p === 'R' ? 'Republicans' : 'Democrats'}</td>
         <td style="text-align:right">${bp ? bp.yes : '–'}</td><td style="text-align:right">${bp ? bp.no : '–'}</td><td style="text-align:right">${bp ? bp.notVoting + bp.present : '–'}</td></tr>`;
     }).join('')}</tbody>`;
-
-  // Centralization over time
-  const pts = [...v.history.map((h) => h.centralization), v.centralization];
-  const step = 440 / Math.max(pts.length - 1, 1);
-  const xy = pts.map((c, i) => `${i * step},${88 - c * 0.8}`).join(' ');
-  $('spark').innerHTML = `<line x1="0" y1="88" x2="440" y2="88" stroke="#2C3A48"/><polyline points="${xy}" fill="none" stroke="#F0A35E" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
-  $('ci').textContent = v.centralization;
-  $('spark-end').textContent = `Cycle ${v.cycle}`;
 
   $('laws').textContent = v.bills.filter((b) => b.cycle === v.cycle && b.stage === 'law').length;
   $('laws-total').textContent = v.bills.filter((b) => b.stage === 'law').length;
