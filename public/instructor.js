@@ -234,7 +234,9 @@ function renderVotePanel() {
     return;
   }
   if (inUse(panel)) return;
-  const waiting = (state.amendments ?? []).filter((a) => a.status === 'pending');
+  // Votes happen only in the committee session (markup) and the floor session.
+  const votingPhase = state.phase === 'committee' ? 'committee' : state.phase === 'floor' ? 'floor' : null;
+  const waiting = (state.amendments ?? []).filter((a) => a.status === 'pending' && a.scope === votingPhase);
   const waitingHtml = waiting.length ? `<h3 style="margin-top:4px">Amendments waiting</h3>
     ${waiting.map((a) => {
       const b = state.bills.find((x) => x.id === a.billId);
@@ -250,11 +252,15 @@ function renderVotePanel() {
         </div>
       </div>`;
     }).join('')}<hr style="border:none;border-top:1px solid var(--line);margin:12px 0">` : '';
-  const kindsFor = (b) => ({ committee: ['committee', 'amendment'], floor: ['floor', 'amendment'], vetoed: ['override'] }[b.stage] ?? []);
+  const kindsFor = (b) => {
+    if (votingPhase === 'committee') return b.stage === 'committee' ? ['committee', 'amendment'] : [];
+    if (votingPhase === 'floor') return ({ floor: ['floor', 'amendment'], vetoed: ['override'] }[b.stage] ?? []);
+    return [];
+  };
   const unscored = state.bills.filter((b) => b.position === null && b.stage === 'committee');
   const options = state.bills.filter((b) => kindsFor(b).length && b.position !== null).flatMap((b) => kindsFor(b).map((k) => `<option value="${b.id}|${k}">${esc(b.num)} ${esc(b.title)} · ${k}</option>`));
   panel.innerHTML = `${waitingHtml}<h2>Open a vote</h2>
-    <p class="muted">Pick "amendment" to offer one yourself on a student's behalf.${unscored.length ? ` ${unscored.length} bill${unscored.length > 1 ? 's need' : ' needs'} a score before a vote (see Bills).` : ''}</p>
+    ${options.length ? `<p class="muted">Pick "amendment" to offer one yourself on a student's behalf.</p>` : ''}${votingPhase === 'committee' && unscored.length ? `<p class="muted">${unscored.length} bill${unscored.length > 1 ? 's need' : ' needs'} a score before a vote (see Bills).</p>` : ''}
     ${options.length ? `<form id="vote-form">
       <label for="vf-pick">Bill and vote</label><select id="vf-pick">${options.join('')}</select>
       <div id="amend-fields" class="hidden">
