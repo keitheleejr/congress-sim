@@ -1260,7 +1260,7 @@ export function whipCount(state, billId) {
   const ctx = ctxFor(state, { favors: state.favors[billId] ?? {}, speech: speechNudges(state, billId, inCommittee ? 'committee' : 'floor'), pressure: pressureOn(state, bill), ...(inCommittee ? { rules: { ...state.rules, cueSource: 'chair' } } : {}) });
   const pool = inCommittee ? state.seats.filter((s) => s.committees.includes(bill.committee)) : state.seats;
   const members = pool.map((seat) => {
-    const base = { id: seat.id, districtName: seat.districtName, party: seat.party, lean: seat.lean, price: seat.price };
+    const base = { id: seat.id, districtName: seat.districtName, party: seat.party, lean: seat.lean, price: seat.price, ideology: seat.ideology, role: seat.role };
     if (seat.controller === 'student') {
       const st = state.students[seat.studentId];
       return { ...base, student: true, name: st?.name, role: seat.role, vote: 'student' };

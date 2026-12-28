@@ -197,8 +197,16 @@ async function renderDeck() {
 }
 
 let whipBill = null;
+let whipFilter = 'all';
+const WHIP_FILTERS = {
+  all: { label: 'All members', test: () => true },
+  yes: { label: 'Projected yes', test: (m) => m.vote === 'yes' },
+  no: { label: 'Projected no', test: (m) => m.vote === 'no' },
+  soft: { label: 'Soft: lean yes or lean no', test: (m) => (m.vote === 'yes' && !m.firm) || (m.vote === 'no' && m.steps > 0 && m.steps <= 5) },
+  students: { label: 'Students', test: (m) => m.student },
+};
 function senateLine(s) {
-  const lean = s.shift ? ` The national mood is leaning the Senate ${Math.abs(s.shift) >= 0.04 ? 'noticeably' : 'slightly'} toward ${s.shift > 0 ? 'Republicans' : 'Democrats'} (${s.shift > 0 ? '+' : ''}${s.shift}).` : '';
+  const lean = Math.abs(s.shift ?? 0) >= 0.02 ? ` The national mood is leaning the Senate ${Math.abs(s.shift) >= 0.04 ? 'noticeably' : 'slightly'} toward ${s.shift > 0 ? 'Republicans' : 'Democrats'} (${s.shift > 0 ? '+' : ''}${s.shift}).` : '';
   return senateCore(s) + lean;
 }
 function senateCore(s) {
@@ -244,7 +252,18 @@ async function renderWhip() {
     <p style="margin:6px 0 0"><b>Students:</b> ${studs.map((m) => `${esc(m.name)} (${m.party})`).join(', ') || '<span class="muted">none on this vote</span>'}</p>
     <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Gettable no votes</th><th>Party</th><th>Steps</th><th>Cost</th></tr></thead><tbody>
       ${gettable.slice(0, 12).map((m) => `<tr><td>${esc(m.districtName)} <span class="muted">${lean(m.lean)}</span>${m.favors ? ` <span class="muted">· ${m.favors} bought</span>` : ''}</td><td class="party-${m.party}">${m.party}</td><td>${m.steps}</td><td>${m.cost}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No one within five steps.</td></tr>'}
+    </tbody></table></div>
+    <div class="between" style="margin-top:16px"><h3>Every member</h3>
+      <select id="whip-filter" aria-label="Show members" style="width:auto">${Object.entries(WHIP_FILTERS).map(([k, f]) => `<option value="${k}" ${k === whipFilter ? 'selected' : ''}>${f.label}</option>`).join('')}</select></div>
+    <p class="muted" style="margin:4px 0 0">${['R', 'D'].map((p) => { const ms = w.members.filter((m) => m.party === p); return `${p === 'R' ? 'Republicans' : 'Democrats'}: ${ms.filter((m) => m.vote === 'yes').length} yes, ${ms.filter((m) => m.vote === 'no').length} no, ${ms.filter((m) => m.student).length} students`; }).join(' · ')}</p>
+    <div class="scroll whip-all" style="max-height:420px;overflow:auto;margin-top:6px"><table><thead><tr><th>Member</th><th>Party</th><th>Ideology</th><th>Projected</th><th>To flip</th></tr></thead><tbody>
+      ${w.members.filter(WHIP_FILTERS[whipFilter].test).sort((a, b) => (a.ideology ?? 0) - (b.ideology ?? 0)).map((m) => `<tr>
+        <td>${m.student ? `<b>${esc(m.name)}</b> · ` : ''}${esc(m.districtName)} <span class="muted">${lean(m.lean)}${m.role && m.role !== 'member' && !m.student ? ` · ${esc(roleLabel(m.role))}` : ''}</span></td>
+        <td class="party-${m.party}">${m.party}</td><td>${fmtPos(m.ideology)}</td>
+        <td>${m.student ? '<span class="muted">student</span>' : m.vote === 'yes' ? (m.firm ? '<b>Yes</b>' : 'Lean yes') : m.steps > 0 && m.steps <= 5 ? 'Lean no' : '<b>No</b>'}</td>
+        <td class="muted">${m.student ? 'whip in person' : m.vote === 'no' ? (m.steps > 0 && m.steps <= 5 ? `${m.steps} step${m.steps === 1 ? '' : 's'} · ${m.cost}` : 'out of reach') : '—'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No one.</td></tr>'}
     </tbody></table></div>`;
+  $('whip-filter').onchange = (e) => { whipFilter = e.target.value; e.target.blur(); renderWhip(); };
 }
 
 function renderSpeeches() {
