@@ -465,7 +465,6 @@ function renderMoodAlert(mySeat) {
     if (mySeat) for (const h of items) { if (mySeat.party === md.presidentParty) home += Math.round(h.dp / 2); if (mySeat.party === view.majorityParty) home += Math.round(h.dm / 2); }
     moodHtml = `<div class="eyebrow" style="color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase">National mood${items.filter((h) => !h.fromEvent).length > 1 ? ` · ${items.length} updates` : ''}</div>
     ${items.filter((h) => !h.fromEvent).map((h) => `<h2 style="font-size:22px;margin-top:8px">${esc(h.title)}</h2>${h.text ? `<p style="margin:6px 0 0">${esc(h.text)}</p>` : ''}`).join('')}
-    ${items.every((h) => h.fromEvent) ? `<p style="margin:6px 0 0">How this week's news moved voters:</p>` : ''}
     <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:16px">
       <div class="stat"><div class="k">President's approval (${presWord})</div><div class="v">${last.president}%</div><div class="muted" style="font-size:13px">${presBefore === last.president ? 'unchanged' : `was ${presBefore}% (${deltaSpan(last.president - presBefore)})`}</div></div>
       <div class="stat"><div class="k">Generic ballot</div><div class="v">${ballotLabel(last.majority, view.majorityParty)}</div><div class="muted" style="font-size:13px">${majBefore === last.majority ? 'unchanged' : `was ${ballotLabel(majBefore, view.majorityParty)}`}</div></div>
@@ -479,7 +478,8 @@ function renderMoodAlert(mySeat) {
     return `<div class="card alert" style="margin-top:14px;padding:14px 16px"><div class="muted" style="color:var(--warn);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.06em">${hitMe ? 'Event · your district' : 'Event'}</div><h3 style="margin-top:4px;font-size:18px">${esc(e.title)}</h3>${e.text ? `<p style="margin:6px 0 0">${esc(e.text)}</p>` : ''}${e.private ? '<p class="muted" style="margin:6px 0 0">Only you and your faction see this.</p>' : ''}${effects}</div>`;
   }).join('');
 
-  $('mood-dlg-body').innerHTML = `<h2 id="mood-dlg-title" class="sr-only" style="position:absolute;left:-9999px">This week's news</h2>${moodHtml}${moodHtml && eventHtml ? '<hr style="border:none;border-top:1px solid var(--line);margin:18px 0 0">' : ''}${eventHtml.replace('margin-top:14px', moodHtml ? 'margin-top:16px' : 'margin-top:0')}`;
+  // The news itself (orange callouts) goes first; what it did to the mood follows.
+  $('mood-dlg-body').innerHTML = `<h2 id="mood-dlg-title" class="sr-only" style="position:absolute;left:-9999px">This week's news</h2>${eventHtml.replace('margin-top:14px', 'margin-top:0')}${eventHtml && moodHtml ? '<div style="margin-top:18px"></div>' : ''}${moodHtml}`;
   localStorage.setItem(moodKey, String(count));
   localStorage.setItem(evKey, String(lastAt));
   dlg.showModal();
