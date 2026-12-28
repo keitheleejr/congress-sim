@@ -1019,7 +1019,7 @@ export const ELECTION_BONUS = 15; // reelection score +15 for a win, approval - 
 
 export function holdMidterm(state0, { swingToMajority = -2 } = {}, now = 0) {
   const state = clone(state0);
-  if (state.midterm) throw new GameError('The midterm has already been held');
+  if (state.midterm) throw new GameError('The election has already been held');
   // Election-day snapshot of every student, before any seat changes hands.
   const before = Object.fromEntries(Object.values(state.students).filter((st) => st.seatId).map((st) => {
     const seat = state.seats.find((s) => s.id === st.seatId);
@@ -1047,7 +1047,7 @@ export function holdMidterm(state0, { swingToMajority = -2 } = {}, now = 0) {
   }
   const changes = organizeHouse(state, oldMajority);
   state.midterm = { cycle: state.cycle, results, counts, swingToMajority, flipped: oldMajority !== state.majorityParty, changes };
-  log(state, now, `Midterm held: R ${counts.R ?? 0}, D ${counts.D ?? 0}${oldMajority !== state.majorityParty ? ` — majority flips to ${state.majorityParty}` : ''}`);
+  log(state, now, `Election held: R ${counts.R ?? 0}, D ${counts.D ?? 0}${oldMajority !== state.majorityParty ? ` — majority flips to ${state.majorityParty}` : ''}`);
   for (const c of changes) log(state, now, c);
   return state;
 }
