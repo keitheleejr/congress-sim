@@ -14,7 +14,7 @@
 
 import { mulberry32, hashString } from '../engine/engine.js';
 
-export const DECK = [
+const BASE_DECK = [
   // ---------- National ----------
   {
     id: 'strike-cuba', scope: 'national', title: 'The President orders strikes on targets in Cuba',
@@ -37,7 +37,7 @@ export const DECK = [
   {
     id: 'markets-tumble', scope: 'national', title: 'Markets tumble as the tariff war widens',
     text: 'Stocks fall for a fifth straight day. Voters blame whoever is in charge.',
-    target: { type: 'all' }, publicApproval: -4, partyApproval: { majority: -2 },
+    target: { type: 'all' }, publicApproval: -4,
     pressure: { committee: 'agriculture', amount: 0.05 },
     prompt: 'The majority takes the hit. Does leadership change course?',
   },
@@ -62,7 +62,7 @@ export const DECK = [
   {
     id: 'prices-rise', scope: 'national', title: 'Prices jump on imported goods',
     text: 'The monthly inflation report shows prices on imported goods up sharply. Grocery and hardware bills lead the news.',
-    target: { type: 'all' }, publicApproval: -2, partyApproval: { majority: -1 },
+    target: { type: 'all' }, publicApproval: -2,
     prompt: 'Who owns the price increases: the President, the majority, or the tariff policy itself?',
   },
   {
@@ -112,7 +112,7 @@ export const DECK = [
   {
     id: 'paychecks-missed', scope: 'national', when: 'shutdown', title: 'Federal workers miss their first paycheck',
     text: 'Air traffic controllers, park rangers and soldiers miss paychecks. Lines form at food banks near military bases.',
-    target: { type: 'all' }, publicApproval: -3, partyApproval: { majority: -2 },
+    target: { type: 'all' }, publicApproval: -3,
     pressure: { kind: 'funding', amount: 0.12 },
     prompt: 'The shutdown is now personal for voters. Who breaks first?',
   },
@@ -273,6 +273,34 @@ export const MOOD_DECK = [
   { id: 'mood-confidence', title: 'Consumer confidence falls', text: 'Americans say they feel worse about the economy than they did a month ago.', president: -3, majority: -1 },
   { id: 'mood-deal', title: 'A bipartisan deal earns praise', text: 'Voters reward signs that Washington can still work together.', president: 1, majority: 2 },
   { id: 'mood-shutdown-blame', when: 'shutdown', title: 'Shutdown poll: voters blame the majority', text: 'By a wide margin, voters say the party running the House is responsible for the shutdown.', president: -2, majority: -4 },
+];
+
+// Suggested mood shifts for the national event cards (President's approval, generic ballot
+// for the majority). The instructor can change them before releasing a card.
+const EVENT_MOOD = {
+  'strike-cuba': { president: -1, majority: 0 },
+  'iran-outcry': { president: -2, majority: 0 },
+  'china-retaliation': { president: -2, majority: 0 },
+  'markets-tumble': { president: -3, majority: -2 },
+  'court-tariffs': { president: -1, majority: 0 },
+  'record-low': { president: 0, majority: -2 },
+  'farm-coalition': { president: 0, majority: 0 },
+  'prices-rise': { president: -2, majority: -1 },
+  'ally-aid': { president: 0, majority: 0 },
+  'watchdog-waste': { president: 0, majority: -1 },
+  'deficit-jump': { president: -1, majority: -1 },
+  'disaster-fund-dry': { president: -1, majority: 0 },
+  'farmer-video': { president: -1, majority: 0 },
+  'port-cyberattack': { president: -1, majority: 0 },
+  'deadline-looms': { president: 0, majority: -1 },
+  'paychecks-missed': { president: -2, majority: -2 },
+};
+
+// The full deck: the event cards plus the mood stories as national cards. Every national
+// card carries a suggested mood shift.
+export const DECK = [
+  ...BASE_DECK.map((c) => (c.scope === 'national' ? { ...c, mood: EVENT_MOOD[c.id] ?? { president: 0, majority: 0 } } : c)),
+  ...MOOD_DECK.map(({ president, majority, ...c }) => ({ ...c, scope: 'national', target: { type: 'all' }, mood: { president, majority } })),
 ];
 
 // Draw this week's mood card: unused and eligible; when the deck runs out, it reshuffles.

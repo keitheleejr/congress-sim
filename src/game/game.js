@@ -795,7 +795,7 @@ export function applyMood(state0, card, now = 0) {
     if (seat.party === state.majorityParty) d += Math.round(dm / 2);
     if (d) { const b = seat.approval; seat.approval = clamp(seat.approval + d, 0, 100); note(state, seat.id, 'approval', seat.approval - b, `National mood: ${card.title}`); }
   }
-  m.history.push({ cycle: state.cycle, phase: state.phase, title: card.title, text: card.text ?? '', president: m.president, majority: m.majority, dp, dm });
+  m.history.push({ cycle: state.cycle, phase: state.phase, title: card.title, text: card.text ?? '', president: m.president, majority: m.majority, dp, dm, ...(card.fromEvent ? { fromEvent: true } : {}) });
   if (card.id) m.usedCards.push(card.id);
   log(state, now, `Mood: ${card.title} (President ${m.president}%, majority ${m.majority >= 0 ? '+' : ''}${m.majority})`);
   return state;
@@ -1017,6 +1017,10 @@ export function releaseEvent(state0, card, now = 0) {
   state.events.push({ ...card, cycle: state.cycle, at: now });
   if (card.deckId) (state.usedCards ??= []).push(card.deckId);
   log(state, now, `Event: ${card.title}`);
+  // National news can move the national mood too.
+  const dp = Math.round(Number(card.mood?.president) || 0);
+  const dm = Math.round(Number(card.mood?.majority) || 0);
+  if (dp || dm) return applyMood(state, { title: card.title, text: card.text ?? '', president: dp, majority: dm, fromEvent: true }, now);
   return state;
 }
 

@@ -72,15 +72,7 @@
           <div class="stat"><div class="k">Generic ballot</div><div class="v" id="mood-maj">–</div></div>
         </div>
         <p class="muted" id="mood-swing" style="margin:8px 0 0"></p>
-        <div class="row" style="margin-top:10px"><button class="btn primary" id="mood-draw" type="button">Release this week's mood</button></div>
-        <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">Write your own mood shift</summary>
-          <label for="mood-title">Headline</label><input id="mood-title" type="text" maxlength="120">
-          <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-            <div><label for="mood-dp">President ±</label><input id="mood-dp" type="number" value="0"></div>
-            <div><label for="mood-dm">Majority ±</label><input id="mood-dm" type="number" value="0"></div>
-          </div>
-          <div class="row" style="margin-top:10px"><button class="btn" id="mood-custom" type="button">Release</button></div>
-        </details>
+        <p class="muted" style="margin:8px 0 0">The mood moves when you release national news in the Events panel.</p>
         <div id="mood-history" class="muted" style="margin-top:10px"></div>
       </section>
       <section class="card" id="funding-panel">
@@ -171,7 +163,7 @@
       </section>
       <section class="card" id="events-panel">
         <h2>Events</h2>
-        <p class="muted">Deal one national and one targeted card that haven't been used and fit the moment, or release any card yourself. Targeted cards always hit at least one student.</p>
+        <p class="muted">Deal one national and one targeted card that haven't been used and fit the moment, or release any card yourself. Each national card comes with a suggested shift to the national mood (the President's approval and the generic ballot); you can change it before you release the card. Dealing uses the suggestion. Targeted cards always hit at least one student.</p>
         <div class="row"><button class="btn primary" id="deal" type="button">Deal this week's events</button></div>
         <div id="deck" style="margin-top:12px;max-height:520px;overflow:auto"></div>
         <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">Write your own event</summary>
@@ -183,6 +175,8 @@
           <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
             <div><label for="ev-appr">District approval ±</label><input id="ev-appr" type="number" value="0"></div>
             <div><label for="ev-cap">Capital ±</label><input id="ev-cap" type="number" value="0"></div>
+            <div><label for="ev-dp">President's approval ±</label><input id="ev-dp" type="number" value="0"></div>
+            <div><label for="ev-dm">Generic ballot ± (majority)</label><input id="ev-dm" type="number" value="0"></div>
           </div>
           <div class="row" style="margin-top:12px"><button class="btn" type="submit">Release</button></div>
         </form></details>

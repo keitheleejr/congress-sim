@@ -190,7 +190,9 @@ export async function handle(req, { store, env, now = Date.now() }) {
             case 'release-card': {
               const card = D.deckCard(body.cardId);
               if (!card) throw new G.GameError('No such card');
-              return G.releaseEvent(state, D.cardToEvent(state, card), now);
+              const ev = D.cardToEvent(state, card);
+              if (body.mood && card.scope === 'national') ev.mood = { president: Number(body.mood.president) || 0, majority: Number(body.mood.majority) || 0 };
+              return G.releaseEvent(state, ev, now);
             }
             case 'deal': {
               const cards = D.dealCards(state);

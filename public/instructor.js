@@ -149,8 +149,12 @@ function renderFunding() {
 }
 
 let deckCache = null;
+const sgn = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
+let openCard = null; // national card whose mood editor is open
+const moodDraft = {}; // edits in that editor survive the panel's refresh
 async function renderDeck() {
   const box = $('deck');
+  if (inUse(box)) return;
   try { deckCache = await api('admin/deck', { key }); } catch (err) { box.textContent = err.message; return; }
   const keep = box.scrollTop;
   const effect = (c) => [
@@ -159,6 +163,7 @@ async function renderDeck() {
     c.partyApproval?.majority ? `majority ${c.partyApproval.majority}` : '',
     c.pressure ? `${c.pressure.amount > 0 ? 'push for' : 'push against'} ${c.pressure.kind === 'funding' ? 'funding bills' : COMMITTEE_LABELS[c.pressure.committee] + ' bills'}${c.pressure.onTargets ? ' (hit members)' : ''}` : '',
     c.statusQuo ? `${COMMITTEE_LABELS[c.statusQuo.committee]} status quo ${c.statusQuo.shift > 0 ? '+' : ''}${c.statusQuo.shift}` : '',
+    c.mood ? `mood: President ${sgn(c.mood.president)}, generic ballot ${sgn(c.mood.majority)}` : '',
   ].filter(Boolean).join(' · ');
   const hits = (c) => ({ all: 'everyone', random: `${c.target.count} random seats`, lean: `${c.target.party}+${c.target.min} districts`, frontliners: 'swing seats', hardliners: 'majority hardliners', committee: COMMITTEE_LABELS[c.target.committee] }[c.target.type]);
   box.innerHTML = ['national', 'targeted'].map((scope) => `<h3 style="margin:10px 0 4px">${scope === 'national' ? 'National' : 'Targeted'}</h3>` + deckCache.filter((c) => c.scope === scope).map((c) => `
@@ -166,11 +171,28 @@ async function renderDeck() {
       <div class="between"><b style="font-size:14px">${esc(c.title)}</b>
         ${c.used ? '<span class="muted">used</span>' : `<button class="btn small" type="button" data-card="${c.id}" ${c.eligible ? '' : 'disabled title="Needs a funding deadline or shutdown"'}>Release</button>`}</div>
       <div class="muted">Hits ${hits(c)}${effect(c) ? ` · ${effect(c)}` : ''}${c.private ? ' · private' : ''}${c.when && c.when !== 'any' ? ` · only ${c.when === 'deadline' ? 'with a deadline' : 'during a shutdown'}` : ''}</div>
+      ${openCard === c.id ? `<div class="row" style="margin-top:8px;align-items:flex-end;background:var(--line-soft);padding:10px;border-radius:8px">
+        <div style="width:150px"><label for="mood-p-${c.id}" style="margin-top:0">President's approval ±</label><input id="mood-p-${c.id}" type="number" value="${moodDraft[c.id]?.president ?? c.mood.president}"></div>
+        <div style="width:150px"><label for="mood-m-${c.id}" style="margin-top:0">Generic ballot ±</label><input id="mood-m-${c.id}" type="number" value="${moodDraft[c.id]?.majority ?? c.mood.majority}"></div>
+        <button class="btn primary small" type="button" data-go="${c.id}">Release</button><button class="btn small" type="button" data-cancel>Cancel</button></div>` : ''}
     </div>`).join('')).join('');
   box.scrollTop = keep;
   box.querySelectorAll('[data-card]').forEach((b) => (b.onclick = () => {
     const c = deckCache.find((x) => x.id === b.dataset.card);
+    if (c.scope === 'national') { openCard = c.id; renderDeck(); return; }
     if (confirm(`Release "${c.title}"?`)) admin({ type: 'release-card', cardId: c.id }, 'Event released');
+  }));
+  box.querySelectorAll('[id^="mood-p-"], [id^="mood-m-"]').forEach((inp) => (inp.oninput = () => {
+    const id = inp.id.slice(7);
+    moodDraft[id] = { president: +$(`mood-p-${id}`).value || 0, majority: +$(`mood-m-${id}`).value || 0 };
+  }));
+  box.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = () => { delete moodDraft[openCard]; openCard = null; renderDeck(); }));
+  box.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => {
+    const id = b.dataset.go;
+    const mood = { president: +$(`mood-p-${id}`).value || 0, majority: +$(`mood-m-${id}`).value || 0 };
+    openCard = null;
+    delete moodDraft[id];
+    admin({ type: 'release-card', cardId: id, mood }, 'Event released');
   }));
 }
 
@@ -452,12 +474,6 @@ $('bot-form').addEventListener('submit', (e) => {
     .then(() => { toast('Bill filed'); $('bot-form').reset(); syncBotKind(); document.activeElement?.blur(); refresh(); })
     .catch((err) => toast(err.message, true));
 });
-$('mood-draw').onclick = () => admin({ type: 'mood' }, "This week's mood released");
-$('mood-custom').onclick = () => {
-  if (!$('mood-title').value.trim()) return toast('Give the mood shift a headline', true);
-  admin({ type: 'mood-custom', title: $('mood-title').value, president: +$('mood-dp').value, majority: +$('mood-dm').value }, 'Mood shift released')
-    .then(() => { $('mood-title').value = ''; $('mood-dp').value = 0; $('mood-dm').value = 0; });
-};
 $('deal').onclick = () => { if (confirm('Deal one national and one targeted event now?')) admin({ type: 'deal' }, 'Events dealt'); };
 $('fund-set').onclick = () => admin({ type: 'funding-deadline', cycle: +$('fund-cycle').value }, 'Deadline set');
 $('fund-clear').onclick = () => admin({ type: 'funding-deadline', cycle: null }, 'Deadline cleared');
@@ -517,6 +533,7 @@ $('event-form').addEventListener('submit', (e) => {
     title: $('ev-title').value, text: $('ev-text').value,
     targets: [...$('ev-targets').selectedOptions].map((o) => o.value),
     approval: +$('ev-appr').value || 0, capital: +$('ev-cap').value || 0,
+    mood: { president: +$('ev-dp').value || 0, majority: +$('ev-dm').value || 0 },
   };
   admin({ type: 'event', card }, 'Event released').then(() => $('event-form').reset());
 });

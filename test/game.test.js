@@ -589,3 +589,19 @@ test('divided government: a Democratic Senate stops a conservative House bill', 
   assert.ok(['died', 'failed', 'tabled', 'law', 'vetoed'].includes(bill.stage));
   if (bill.senate) assert.ok(['blocked', 'failed', 'amended'].includes(bill.senate.outcome), JSON.stringify(bill.senate));
 });
+
+test('a national event can carry a mood shift; dealing uses the card\'s suggestion', async () => {
+  const { DECK, cardToEvent, deckCard } = await import('../src/game/events.js');
+  const g0 = newGame({ roster });
+  assert.ok(DECK.filter((c) => c.scope === 'national').every((c) => c.mood), 'every national card suggests a mood shift');
+  const card = DECK.find((c) => c.id === 'markets-tumble');
+  const ev = cardToEvent(g0, card);
+  const g1 = releaseEvent(g0, ev, 1);
+  assert.equal(g1.mood.president, g0.mood.president + card.mood.president);
+  assert.equal(g1.mood.majority, g0.mood.majority + card.mood.majority);
+  assert.equal(g1.mood.history.at(-1).fromEvent, true);
+  assert.equal(g1.events.at(-1).title, card.title);
+  // Overridden to zero: no mood change at all.
+  const g2 = releaseEvent(g0, { ...ev, mood: { president: 0, majority: 0 } }, 1);
+  assert.equal(g2.mood.history.length, 0);
+});
