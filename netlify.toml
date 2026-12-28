@@ -1,0 +1,13 @@
+[build]
+  publish = "public"
+  command = "npm test"
+
+[functions]
+  node_bundler = "esbuild"
+  included_files = ["src/**"]
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"

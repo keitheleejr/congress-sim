@@ -1,0 +1,549 @@
+// Game layer: turns player and instructor actions into a new game state.
+// Every function takes the state and returns a new one (or throws a GameError).
+// Storage, sign-in and HTTP live in netlify/functions; this file stays pure.
+
+import {
+  generateChamber, tallyVote, committeeVote, floorPasses, overridePasses, senateCheck, presidentCheck,
+  approvalChange, applyReform, centralizationIndex, runMidterm, mulberry32, clamp, REFORMS,
+  CAPITAL_PER_CYCLE, COMMITTEES, DEFAULT_SETTINGS, MAX_STUDENTS,
+} from '../engine/engine.js';
+
+export class GameError extends Error {
+  constructor(message, status = 400) { super(message); this.status = status; }
+}
+
+export const PHASES = ['introduction', 'committee', 'rules', 'floor', 'outcomes'];
+export const PHASE_LABELS = {
+  setup: 'Setup',
+  introduction: 'Session 1: introduction',
+  committee: 'Session 1: committee markup',
+  rules: 'Session 2: Rules and whipping',
+  floor: 'Session 3: floor',
+  outcomes: 'Session 4: outcomes',
+};
+export const BILLS_PER_MEMBER_PER_CYCLE = 2;
+
+const clone = (x) => structuredClone(x);
+const seatOf = (state, seatId) => {
+  const s = state.seats.find((x) => x.id === seatId);
+  if (!s) throw new GameError(`No seat ${seatId}`, 404);
+  return s;
+};
+const billOf = (state, billId) => {
+  const b = state.bills.find((x) => x.id === billId);
+  if (!b) throw new GameError(`No bill ${billId}`, 404);
+  return b;
+};
+const log = (state, now, text) => state.log.push({ at: now, cycle: state.cycle, text });
+const ctxFor = (state, extra = {}) => ({ settings: state.settings, rules: state.rules, ...extra });
+
+// ---------- Setup ----------
+
+function joinCode(rand) {
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no look-alikes
+  let s = '';
+  for (let i = 0; i < 6; i++) s += alphabet[Math.floor(rand() * alphabet.length)];
+  return s;
+}
+
+// roster: ['Ava', 'Ben', ...]. Names fill role seats in ROLE_ORDER (Speaker first).
+export function newGame({ seed = 2027, roster = [], settings = {}, districts, now = 0 } = {}) {
+  const chamber = generateChamber({ seed, settings: { ...DEFAULT_SETTINGS, ...settings }, districts });
+  if (roster.length > MAX_STUDENTS) throw new GameError(`At most ${MAX_STUDENTS} students`);
+  const students = {};
+  const state0 = { seed, seats: chamber.seats, students, nextStudent: 1 };
+  for (const name of roster) seatStudent(state0, name);
+  const capital = Object.fromEntries(chamber.seats.map((s) => [s.id, CAPITAL_PER_CYCLE[s.role] ?? CAPITAL_PER_CYCLE.default]));
+  const state = {
+    version: 1,
+    seed,
+    settings: chamber.settings,
+    rules: chamber.rules,
+    majorityParty: chamber.majorityParty,
+    minorityParty: chamber.minorityParty,
+    adoptedReforms: [],
+    centralization: centralizationIndex([]),
+    cycle: 1,
+    phase: 'setup',
+    seats: chamber.seats,
+    students,
+    nextStudent: state0.nextStudent,
+    bills: [],
+    votes: [],
+    favors: {}, // { billId: { seatId: steps } }
+    capital,
+    scores: Object.fromEntries(chamber.seats.map((s) => [s.id, { policy: 0, influence: 0 }])),
+    deals: [],
+    events: [],
+    history: [{ cycle: 0, centralization: centralizationIndex([]), billsPassed: 0, publicApproval: 45 }],
+    publicApproval: 45,
+    log: [],
+  };
+  log(state, now, 'Game created');
+  return state;
+}
+
+// Put a student in the next open role seat (lowest roleOrder without a student).
+function seatStudent(state, name) {
+  const n = String(name ?? '').trim().slice(0, 40);
+  if (!n) throw new GameError('Student needs a name');
+  const open = state.seats.filter((s) => s.role && !s.studentId).sort((a, b) => a.roleOrder - b.roleOrder)[0];
+  if (!open) throw new GameError(`All ${MAX_STUDENTS} student seats are taken`);
+  const id = `st${state.nextStudent++}`;
+  const rand = mulberry32(state.seed * 31 + state.nextStudent * 977);
+  const used = new Set(Object.values(state.students).map((s) => s.joinCode));
+  let code;
+  do code = joinCode(rand); while (used.has(code));
+  open.studentId = id;
+  open.controller = 'student';
+  state.students[id] = { id, name: n, seatId: open.id, joinCode: code, weights: null };
+  return state.students[id];
+}
+
+// Week-1 roster changes. Adding fills the next role in order; removing hands the seat to a bot.
+export function addStudent(state0, name, now = 0) {
+  const state = clone(state0);
+  const st = seatStudent(state, name);
+  const seat = seatOf(state, st.seatId);
+  log(state, now, `${st.name} joined as ${seat.role}`);
+  return state;
+}
+
+export function removeStudent(state0, studentId, now = 0) {
+  const state = clone(state0);
+  const st = state.students[studentId];
+  if (!st) throw new GameError('No such student', 404);
+  if (st.seatId) {
+    const seat = seatOf(state, st.seatId);
+    seat.studentId = null;
+    seat.controller = 'bot';
+  }
+  delete state.students[studentId];
+  log(state, now, `${st.name} removed from the roster`);
+  return state;
+}
+
+// Move a student to a different open role seat (for balancing roles after adds and drops).
+export function moveStudent(state0, studentId, toSeatId, now = 0) {
+  const state = clone(state0);
+  const st = state.students[studentId];
+  if (!st) throw new GameError('No such student', 404);
+  const to = seatOf(state, toSeatId);
+  if (!to.role) throw new GameError('Students can only take role seats');
+  if (to.studentId) throw new GameError('That seat already has a student');
+  if (st.seatId) {
+    const from = seatOf(state, st.seatId);
+    from.studentId = null;
+    from.controller = 'bot';
+  }
+  to.studentId = studentId;
+  to.controller = 'student';
+  st.seatId = to.id;
+  log(state, now, `${st.name} moved to ${to.role}`);
+  return state;
+}
+
+export function setWeights(state0, seatId, weights) {
+  const state = clone(state0);
+  const seat = seatOf(state, seatId);
+  const w = { reelection: +weights.reelection, policy: +weights.policy, influence: +weights.influence };
+  if (Object.values(w).some((v) => !Number.isInteger(v) || v < 2)) throw new GameError('Each weight must be a whole number, at least 2');
+  if (w.reelection + w.policy + w.influence !== 10) throw new GameError('Weights must add up to 10');
+  if (state.cycle > 1 || !['setup', 'introduction'].includes(state.phase)) throw new GameError('Weights are locked after the first session');
+  state.students[seat.studentId].weights = w;
+  return state;
+}
+
+// ---------- Phases ----------
+
+export function advancePhase(state0, now = 0) {
+  const state = clone(state0);
+  if (state.votes.some((v) => v.status === 'open')) throw new GameError('Close the open vote first');
+  if (state.phase === 'setup') {
+    state.phase = 'introduction';
+  } else if (state.phase === 'outcomes') {
+    endCycle(state);
+    state.cycle += 1;
+    state.phase = 'introduction';
+  } else {
+    state.phase = PHASES[PHASES.indexOf(state.phase) + 1];
+  }
+  log(state, now, `Phase: ${PHASE_LABELS[state.phase]} (cycle ${state.cycle})`);
+  return state;
+}
+
+function endCycle(state) {
+  for (const s of state.seats) state.capital[s.id] += CAPITAL_PER_CYCLE[s.role] ?? CAPITAL_PER_CYCLE.default;
+  const passed = state.bills.filter((b) => b.cycle === state.cycle && b.stage === 'law').length;
+  state.history.push({ cycle: state.cycle, centralization: state.centralization, billsPassed: passed, publicApproval: state.publicApproval });
+  // Bills that did not finish this cycle die, as at the end of a session.
+  for (const b of state.bills) if (b.cycle === state.cycle && !['law', 'vetoed', 'vetoed-final', 'failed', 'tabled'].includes(b.stage)) b.stage = 'died';
+}
+
+// ---------- Bills ----------
+
+export function introduceBill(state0, seatId, { title, committee, position, projects = [] }, now = 0) {
+  const state = clone(state0);
+  if (state.phase !== 'introduction') throw new GameError('Bills can be introduced only in Session 1');
+  const seat = seatOf(state, seatId);
+  if (!COMMITTEES[committee] || committee === 'rules') throw new GameError('Pick Appropriations or Agriculture');
+  const mine = state.bills.filter((b) => b.sponsor === seatId && b.cycle === state.cycle).length;
+  if (mine >= BILLS_PER_MEMBER_PER_CYCLE) throw new GameError(`Limit is ${BILLS_PER_MEMBER_PER_CYCLE} bills per cycle`);
+  const t = String(title ?? '').trim().slice(0, 80);
+  if (!t) throw new GameError('Give the bill a title');
+  const pos = Math.round(clamp(Number(position), -1, 1) * 100) / 100;
+  if (Number.isNaN(pos)) throw new GameError('Position must be a number from -1 to +1');
+  const num = state.bills.length + 1;
+  const bill = {
+    id: `HR${num}`,
+    num: `H.R. ${num}`,
+    title: t,
+    sponsor: seatId,
+    committee,
+    cycle: state.cycle,
+    position: pos,
+    statusQuo: state.settings.statusQuo?.[committee] ?? 0,
+    stage: 'committee',
+    rule: null,
+    projects: state.rules.earmarks ? projects.filter((p) => state.seats.some((s) => s.id === p)).slice(0, 5) : [],
+    cues: { chair: {}, leader: {} },
+    history: [{ cycle: state.cycle, text: `Introduced by ${seat.districtName} at ${pos}` }],
+  };
+  state.bills.push(bill);
+  log(state, now, `${bill.num} ${bill.title} introduced`);
+  return state;
+}
+
+// Who may set which cue. Chair cue for the minority comes from the ranking member,
+// or the minority leader when the committee has no student ranking member.
+export function cueAuthority(state, seat, bill) {
+  const out = [];
+  const maj = state.majorityParty;
+  if (seat.role === `chair-${bill.committee}`) out.push(['chair', maj]);
+  if (seat.role === `ranking-${bill.committee}`) out.push(['chair', state.minorityParty]);
+  const hasRanking = state.seats.some((s) => s.role === `ranking-${bill.committee}` && s.controller === 'student');
+  if (seat.role === 'minority-leader') {
+    out.push(['leader', state.minorityParty]);
+    if (!hasRanking) out.push(['chair', state.minorityParty]);
+  }
+  if (seat.role === 'speaker' || seat.role === 'majority-leader') out.push(['leader', maj]);
+  return out;
+}
+
+export function setCue(state0, seatId, billId, cue) {
+  const state = clone(state0);
+  const seat = seatOf(state, seatId);
+  const bill = billOf(state, billId);
+  const c = Number(cue);
+  if (![-1, 0, 1].includes(c)) throw new GameError('Cue must be -1, 0 or 1');
+  const auth = cueAuthority(state, seat, bill);
+  if (!auth.length) throw new GameError('Only chairs, ranking members and party leaders give cues', 403);
+  for (const [kind, party] of auth) bill.cues[kind][party] = c;
+  return state;
+}
+
+export function setRule(state0, seatId, billId, rule) {
+  const state = clone(state0);
+  const seat = seatId === 'instructor' ? null : seatOf(state, seatId);
+  const bill = billOf(state, billId);
+  const allowed = state.rules.speakerControlsRules ? ['speaker', 'chair-rules'] : ['chair-rules'];
+  if (seat && !allowed.includes(seat.role)) throw new GameError('Only the Rules Committee sets rules', 403);
+  if (!['open', 'structured', 'closed'].includes(rule)) throw new GameError('Rule must be open, structured or closed');
+  if (bill.stage !== 'reported') throw new GameError('Only reported bills get a rule');
+  bill.rule = rule;
+  bill.stage = 'floor';
+  bill.history.push({ cycle: state.cycle, text: `${rule} rule` });
+  return state;
+}
+
+// Leadership bypass: straight to the floor, skipping committee.
+export function bypassCommittee(state0, seatId, billId) {
+  const state = clone(state0);
+  const seat = seatOf(state, seatId);
+  if (!state.rules.leadershipBypass) throw new GameError('The bypass reform has not passed');
+  if (!['speaker', 'majority-leader'].includes(seat.role)) throw new GameError('Only majority leaders can bypass committee', 403);
+  const bill = billOf(state, billId);
+  if (bill.stage !== 'committee') throw new GameError('Bill is not in committee');
+  bill.stage = 'reported';
+  bill.history.push({ cycle: state.cycle, text: 'Leadership bypassed committee' });
+  return state;
+}
+
+// ---------- Capital ----------
+
+export function spendCapital(state0, seatId, { billId, targetSeat, steps = 1 }) {
+  const state = clone(state0);
+  seatOf(state, seatId);
+  const target = seatOf(state, targetSeat);
+  billOf(state, billId);
+  const n = Math.max(1, Math.min(5, Math.floor(steps)));
+  const cost = target.price * n;
+  if (state.capital[seatId] < cost) throw new GameError(`That costs ${cost} capital; you have ${state.capital[seatId]}`);
+  state.capital[seatId] -= cost;
+  state.favors[billId] ??= {};
+  state.favors[billId][targetSeat] = (state.favors[billId][targetSeat] ?? 0) + n;
+  return state;
+}
+
+// ---------- Votes ----------
+
+// kind: 'committee' | 'floor' | 'amendment' | 'override'
+export function openVote(state0, { billId, kind, amendment }, now = 0) {
+  const state = clone(state0);
+  if (state.votes.some((v) => v.status === 'open')) throw new GameError('Another vote is open');
+  const bill = billOf(state, billId);
+  const need = { committee: 'committee', floor: 'floor', amendment: ['committee', 'floor'], override: 'vetoed' }[kind];
+  if (!need) throw new GameError('Unknown vote kind');
+  if (![need].flat().includes(bill.stage)) throw new GameError(`${bill.num} is not at a stage for a ${kind} vote`);
+  if (kind === 'amendment') {
+    if (bill.stage === 'floor' && bill.rule === 'closed') throw new GameError('Closed rule: no floor amendments');
+    const used = state.votes.filter((v) => v.billId === billId && v.kind === 'amendment' && v.stage === 'floor').length;
+    if (bill.stage === 'floor' && bill.rule === 'structured' && used >= 2) throw new GameError('Structured rule allows 2 amendments');
+    if (!amendment || Number.isNaN(Number(amendment.position))) throw new GameError('Amendment needs a new position');
+  }
+  const vote = {
+    id: `V${state.votes.length + 1}`,
+    billId,
+    kind,
+    stage: bill.stage,
+    cycle: state.cycle,
+    status: 'open',
+    openedAt: now,
+    amendment: kind === 'amendment' ? { position: clamp(Number(amendment.position), -1, 1), author: amendment.author ?? null } : null,
+    members: kind === 'committee' || (kind === 'amendment' && bill.stage === 'committee')
+      ? state.seats.filter((s) => s.committees.includes(bill.committee)).map((s) => s.id)
+      : null,
+    result: null,
+  };
+  state.votes.push(vote);
+  log(state, now, `Vote ${vote.id} opened: ${kind} on ${bill.num}`);
+  return state;
+}
+
+export function castBallot(state, seatId, voteId, choice) {
+  const vote = state.votes.find((v) => v.id === voteId);
+  if (!vote || vote.status !== 'open') throw new GameError('That vote is not open');
+  if (!['yes', 'no', 'present'].includes(choice)) throw new GameError('Vote yes, no or present');
+  const seat = seatOf(state, seatId);
+  if (seat.controller !== 'student') throw new GameError('This seat does not vote by hand', 403);
+  if (vote.members && !vote.members.includes(seatId)) throw new GameError('You are not on this committee', 403);
+  return { voteId, seatId, choice }; // caller stores it under ballots/<voteId>/<seatId>
+}
+
+// ballots: { seatId: 'yes' | 'no' | 'present' }
+export function closeVote(state0, voteId, ballots = {}, now = 0) {
+  const state = clone(state0);
+  const vote = state.votes.find((v) => v.id === voteId);
+  if (!vote || vote.status !== 'open') throw new GameError('That vote is not open');
+  const bill = billOf(state, vote.billId);
+  const favors = state.favors[bill.id] ?? {};
+  const ctx = ctxFor(state, { voteId: vote.id, favors });
+  const subject = vote.kind === 'amendment'
+    ? { ...bill, position: vote.amendment.position, statusQuo: bill.position } // amendment vs the bill as it stands
+    : bill;
+
+  let tally;
+  if (vote.members) tally = { ...committeeVote({ seats: state.seats }, subject, ctx, ballots) };
+  else tally = tallyVote(state.seats, subject, ctx, ballots);
+  vote.result = { yes: tally.yes, no: tally.no, present: tally.present, notVoting: tally.notVoting, byParty: tally.byParty, ballots: tally.ballots };
+  vote.status = 'closed';
+  vote.closedAt = now;
+
+  const passed = vote.kind === 'floor' ? floorPasses(tally, state.settings)
+    : vote.kind === 'override' ? overridePasses(tally, state.settings)
+    : tally.yes > tally.no;
+  vote.result.passed = passed;
+
+  if (vote.kind === 'committee') {
+    bill.stage = passed ? 'reported' : 'tabled';
+    bill.history.push({ cycle: state.cycle, text: passed ? `Reported ${tally.yes}-${tally.no}` : `Tabled ${tally.yes}-${tally.no}` });
+    if (passed) bump(state, roleSeat(state, `chair-${bill.committee}`), 'influence', 3);
+  } else if (vote.kind === 'amendment') {
+    if (passed) {
+      bill.position = Math.round(vote.amendment.position * 100) / 100;
+      if (vote.amendment.author) bump(state, vote.amendment.author, 'policy', 8);
+    }
+    bill.history.push({ cycle: state.cycle, text: `Amendment to ${vote.amendment.position} ${passed ? 'adopted' : 'rejected'} ${tally.yes}-${tally.no}` });
+  } else if (vote.kind === 'floor') {
+    applyApproval(state, bill, tally.ballots, 2);
+    if (!passed) {
+      bill.stage = 'failed';
+      bill.history.push({ cycle: state.cycle, text: `Failed on the floor ${tally.yes}-${tally.no}` });
+    } else {
+      bill.history.push({ cycle: state.cycle, text: `Passed the House ${tally.yes}-${tally.no}` });
+      resolveSenateAndPresident(state, bill);
+      creditLeaders(state, bill, tally);
+    }
+  } else if (vote.kind === 'override') {
+    applyApproval(state, bill, tally.ballots, 3);
+    bill.stage = passed ? 'law' : 'vetoed-final';
+    bill.history.push({ cycle: state.cycle, text: passed ? `Veto overridden ${tally.yes}-${tally.no}` : `Override failed ${tally.yes}-${tally.no}` });
+    if (passed) enactLaw(state, bill);
+  }
+  log(state, now, `Vote ${vote.id} closed: ${tally.yes}-${tally.no}${passed ? ' (passed)' : ' (failed)'}`);
+  return state;
+}
+
+function resolveSenateAndPresident(state, bill) {
+  const senate = senateCheck(bill, state.settings);
+  if (senate.outcome === 'amended') {
+    // v1 simplification: the House accepts the Senate version automatically.
+    bill.history.push({ cycle: state.cycle, text: `Senate moderated it to ${senate.position}` });
+    bill.position = senate.position;
+  }
+  const pres = presidentCheck(bill, state.settings);
+  if (pres === 'sign') {
+    bill.stage = 'law';
+    bill.history.push({ cycle: state.cycle, text: 'Signed into law' });
+    enactLaw(state, bill);
+  } else {
+    bill.stage = 'vetoed';
+    bill.history.push({ cycle: state.cycle, text: 'Vetoed' });
+  }
+}
+
+function enactLaw(state, bill) {
+  bump(state, bill.sponsor, 'policy', 20);
+  bump(state, bill.sponsor, 'influence', 5);
+  state.settings.statusQuo = { ...(state.settings.statusQuo ?? {}), [bill.committee]: bill.position };
+}
+
+function creditLeaders(state, bill, tally) {
+  const maj = state.majorityParty;
+  if ((bill.cues.leader?.[maj] ?? 0) > 0) {
+    bump(state, roleSeat(state, 'speaker'), 'influence', 4);
+    bump(state, roleSeat(state, 'majority-leader'), 'influence', 4);
+  }
+  // Problem Solvers score when a bill passes with votes from both parties.
+  const bothParties = Object.values(tally.byParty).every((p) => p.yes > 0);
+  if (bothParties) for (const s of state.seats.filter((x) => x.role === 'problem-solver')) bump(state, s.id, 'influence', 3);
+}
+
+function applyApproval(state, bill, ballots, visibility) {
+  for (const seat of state.seats) {
+    const v = ballots[seat.id];
+    seat.approval = clamp(seat.approval + approvalChange(seat, bill, v, visibility), 0, 100);
+  }
+}
+
+const roleSeat = (state, role) => state.seats.find((s) => s.role === role)?.id ?? null;
+function bump(state, seatId, key, n) {
+  if (!seatId) return;
+  state.scores[seatId][key] = clamp(state.scores[seatId][key] + n, 0, 100);
+}
+
+// ---------- Instructor tools ----------
+
+export function setAutopilot(state0, seatId, on) {
+  const state = clone(state0);
+  const seat = seatOf(state, seatId);
+  if (!seat.studentId) throw new GameError('Only student seats switch to autopilot');
+  seat.controller = on ? 'autopilot' : 'student';
+  return state;
+}
+
+export function adoptReform(state0, reformId, now = 0) {
+  const state = clone(state0);
+  if (!REFORMS[reformId]) throw new GameError('Unknown reform');
+  state.rules = applyReform(state.rules, reformId);
+  state.adoptedReforms.push(reformId);
+  state.centralization = centralizationIndex(state.adoptedReforms);
+  log(state, now, `Reform adopted: ${REFORMS[reformId].label}`);
+  return state;
+}
+
+// card: { title, text, targets: [seatId], approval?: n, capital?: n, publicApproval?: n }
+export function releaseEvent(state0, card, now = 0) {
+  const state = clone(state0);
+  for (const id of card.targets ?? []) {
+    const seat = seatOf(state, id);
+    if (card.approval) seat.approval = clamp(seat.approval + card.approval, 0, 100);
+    if (card.capital) state.capital[id] += card.capital;
+  }
+  if (card.publicApproval) state.publicApproval = clamp(state.publicApproval + card.publicApproval, 0, 100);
+  state.events.push({ ...card, cycle: state.cycle, at: now });
+  log(state, now, `Event: ${card.title}`);
+  return state;
+}
+
+export function holdMidterm(state0, { swingToMajority = -2 } = {}, now = 0) {
+  const state = clone(state0);
+  const { chamber, results, counts } = runMidterm(
+    { seats: state.seats, majorityParty: state.majorityParty },
+    { swingToMajority, seed: state.seed + state.cycle },
+  );
+  state.seats = chamber.seats;
+  state.majorityParty = chamber.majorityParty;
+  state.minorityParty = chamber.minorityParty;
+  // Defeated students stay in the game without a seat.
+  for (const r of results.filter((x) => !x.won && x.controller !== 'bot')) {
+    const seat = state.seats.find((s) => s.id === r.seat);
+    const st = state.students[seat.formerStudentId];
+    if (st) { st.seatId = null; st.newRole = 'lobbyist'; st.lostSeat = r.seat; }
+  }
+  state.midterm = { cycle: state.cycle, results, counts, swingToMajority };
+  log(state, now, `Midterm held: R ${counts.R ?? 0}, D ${counts.D ?? 0}`);
+  return state;
+}
+
+// ---------- Views ----------
+
+// What a student (or the public chamber screen, seatId = null) may see.
+export function viewFor(state, seatId) {
+  const showBotParams = state.cycle > 1;
+  const seats = state.seats.map((s) => {
+    const pub = { id: s.id, districtName: s.districtName, lean: s.lean, party: s.party, role: s.role, controller: s.controller, committees: s.committees, approval: s.approval };
+    if (showBotParams || s.id === seatId) Object.assign(pub, { ideology: s.ideology, loyalty: s.loyalty, vulnerability: s.vulnerability, price: s.price });
+    const st = s.studentId ? state.students[s.studentId] : null;
+    if (st) pub.studentName = st.name;
+    return pub;
+  });
+  const me = seatId ? state.seats.find((s) => s.id === seatId) : null;
+  const myStudent = me?.studentId ? state.students[me.studentId] : null;
+  return {
+    cycle: state.cycle,
+    phase: state.phase,
+    phaseLabel: PHASE_LABELS[state.phase],
+    rules: state.rules,
+    adoptedReforms: state.adoptedReforms.map((id) => ({ id, label: REFORMS[id].label })),
+    centralization: state.centralization,
+    publicApproval: state.publicApproval,
+    history: state.history,
+    majorityParty: state.majorityParty,
+    settings: { passThreshold: state.settings.passThreshold, overrideThreshold: state.settings.overrideThreshold },
+    seats,
+    bills: state.bills,
+    votes: state.votes.map((v) => ({ ...v, result: v.status === 'closed' ? v.result : null })),
+    events: state.events.filter((e) => !e.private || (seatId && e.targets?.includes(seatId))),
+    deals: state.deals,
+    me: me ? {
+      seatId: me.id,
+      name: myStudent?.name,
+      weights: myStudent?.weights,
+      capital: state.capital[me.id],
+      score: state.scores[me.id],
+      ideology: me.ideology,
+      loyalty: me.loyalty,
+      vulnerability: me.vulnerability,
+      favors: Object.fromEntries(Object.entries(state.favors).map(([b, f]) => [b, f])),
+    } : null,
+  };
+}
+
+// Fenno score on a 0..100 scale per goal. Reelection = approval.
+export function scoreFor(state, seatId) {
+  const seat = seatOf(state, seatId);
+  const st = seat.studentId ? state.students[seat.studentId] : null;
+  const w = st?.weights ?? { reelection: 4, policy: 3, influence: 3 };
+  const g = { reelection: seat.approval, policy: state.scores[seatId].policy, influence: state.scores[seatId].influence };
+  return { goals: g, weights: w, total: Math.round(g.reelection * w.reelection + g.policy * w.policy + g.influence * w.influence) };
+}
+
+// Roll-call matrix: one row per seat, one column per closed floor/override vote.
+export function rollCallCsv(state) {
+  const votes = state.votes.filter((v) => v.status === 'closed' && ['floor', 'override', 'amendment'].includes(v.kind) && !v.members);
+  const code = { yes: 1, no: 6, present: 7, 'not-voting': 9 }; // NOMINATE-style codes
+  const header = ['seat', 'district', 'party', 'controller', ...votes.map((v) => `${v.id}_${v.billId}_${v.kind}`)];
+  const rows = state.seats.map((s) => [s.id, s.districtName, s.party, s.controller, ...votes.map((v) => code[v.result.ballots[s.id]] ?? 9)]);
+  return [header, ...rows].map((r) => r.join(',')).join('\n');
+}

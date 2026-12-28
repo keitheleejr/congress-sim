@@ -1,0 +1,13 @@
+{
+  "name": "congress-sim",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Congress Sim: a semester-long simulation of the U.S. House for teaching legislative politics.",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.15"
+  }
+}

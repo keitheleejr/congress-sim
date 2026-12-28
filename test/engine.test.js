@@ -1,0 +1,111 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  generateChamber, tallyVote, floorPasses, botVote, committeeVote, senateCheck, presidentCheck,
+  applyReform, centralizationIndex, runMidterm, approvalChange, STARTING_RULES, DEFAULT_SETTINGS,
+} from '../src/engine/engine.js';
+
+const chamber = generateChamber({ seed: 2027 });
+const ctx = (extra = {}) => ({ settings: chamber.settings, rules: chamber.rules, ...extra });
+
+test('chamber has 100 seats, exact majority, 30 role seats in order', () => {
+  assert.equal(chamber.seats.length, 100);
+  assert.equal(chamber.seats.filter((s) => s.party === 'R').length, 54);
+  const roles = chamber.seats.filter((s) => s.role).sort((a, b) => a.roleOrder - b.roleOrder);
+  assert.equal(roles.length, 30);
+  assert.equal(roles[0].role, 'speaker');
+  assert.equal(new Set(chamber.seats.map((s) => s.id)).size, 100);
+});
+
+test('every committee has its chair and the right size', () => {
+  for (const [key, size] of [['appropriations', 13], ['rules', 9], ['agriculture', 13]]) {
+    const members = chamber.seats.filter((s) => s.committees.includes(key));
+    assert.equal(members.length, size, key);
+    assert.ok(members.some((s) => s.role === `chair-${key}`), `${key} chair`);
+  }
+});
+
+test('frontliners sit in vulnerable seats, hardliners at the extreme', () => {
+  const front = chamber.seats.filter((s) => s.role === 'frontliner');
+  for (const s of front) assert.ok(s.vulnerability > 0.5, `frontliner vulnerability ${s.vulnerability}`);
+  const hard = chamber.seats.filter((s) => s.role === 'hardliner');
+  const rMean = chamber.seats.filter((s) => s.party === 'R').reduce((a, s) => a + s.ideology, 0) / 54;
+  for (const s of hard) assert.ok(s.ideology > rMean, 'hardliner right of party mean');
+});
+
+test('votes are deterministic for the same vote id', () => {
+  const bill = { id: 'HR1', position: 0.2, statusQuo: 0, cues: { chair: { R: 1, D: -1 } } };
+  const a = tallyVote(chamber.seats, bill, ctx({ voteId: 'v1' }));
+  const b = tallyVote(chamber.seats, bill, ctx({ voteId: 'v1' }));
+  assert.deepEqual(a, b);
+});
+
+test('a centrist bill backed by both sides passes; an extreme one fails', () => {
+  const mid = { id: 'HR2', position: 0.05, statusQuo: -0.2, cues: { chair: { R: 1, D: 1 } } };
+  const t1 = tallyVote(chamber.seats, mid, ctx());
+  assert.ok(floorPasses(t1, DEFAULT_SETTINGS), `centrist yes=${t1.yes}`);
+  const far = { id: 'HR3', position: 0.95, statusQuo: 0, cues: { chair: { R: 0, D: -1 } } };
+  const t2 = tallyVote(chamber.seats, far, ctx());
+  assert.ok(!floorPasses(t2, DEFAULT_SETTINGS), `extreme yes=${t2.yes}`);
+});
+
+test('students who do not vote count as not voting; autopilot seats vote', () => {
+  const bill = { id: 'HR4', position: 0.1, statusQuo: 0, cues: {} };
+  const withStudents = chamber.seats.map((s) => (s.role && s.roleOrder < 14 ? { ...s, controller: 'student' } : s));
+  const t = tallyVote(withStudents, bill, ctx());
+  assert.equal(t.notVoting, 14);
+  const auto = { ...chamber, seats: withStudents.map((s) => (s.controller === 'student' ? { ...s, controller: 'autopilot' } : s)) };
+  const t2 = tallyVote(auto.seats, bill, ctx());
+  assert.equal(t2.notVoting, 0);
+});
+
+test('the cue source switch changes bot behavior', () => {
+  // Chair supports, party leader opposes: same bill, different outcomes by regime.
+  const bill = { id: 'HR5', position: 0.15, statusQuo: 0, cues: { chair: { R: 1, D: 1 }, leader: { R: -1, D: -1 } } };
+  const before = tallyVote(chamber.seats, bill, ctx());
+  const rules = applyReform(STARTING_RULES, 'speaker-names-rules');
+  const after = tallyVote(chamber.seats, bill, { settings: chamber.settings, rules });
+  assert.ok(before.yes > after.yes + 20, `before ${before.yes}, after ${after.yes}`);
+});
+
+test('favors move a persuadable bot', () => {
+  const bill = { id: 'HR6', position: 0.3, statusQuo: 0, cues: { chair: { R: 0, D: 0 } } };
+  const flip = chamber.seats.find((s) => s.controller === 'bot' && botVote(s, bill, ctx()) === 'no'
+    && botVote(s, bill, ctx({ favors: { [s.id]: 10 } })) === 'yes');
+  assert.ok(flip, 'at least one bot can be bought');
+});
+
+test('committee markup uses committee members only', () => {
+  const bill = { id: 'HR7', committee: 'agriculture', position: 0.2, statusQuo: 0, cues: { chair: { R: 1, D: -1 } } };
+  const t = committeeVote(chamber, bill, ctx());
+  assert.equal(t.members.length, 13);
+  assert.equal(t.yes + t.no + t.notVoting + t.present, 13);
+});
+
+test('Senate moderates bills outside the pivots; President vetoes far bills', () => {
+  assert.deepEqual(senateCheck({ position: 0.1 }, DEFAULT_SETTINGS), { outcome: 'passed', position: 0.1 });
+  assert.deepEqual(senateCheck({ position: 0.7 }, DEFAULT_SETTINGS), { outcome: 'amended', position: 0.35 });
+  assert.equal(presidentCheck({ position: 0.35 }, DEFAULT_SETTINGS), 'veto');
+  assert.equal(presidentCheck({ position: 0.0 }, DEFAULT_SETTINGS), 'sign');
+});
+
+test('centralization index rises with leadership reforms', () => {
+  assert.equal(centralizationIndex([]), 20);
+  assert.equal(centralizationIndex(['speaker-names-rules', 'closed-rules-default']), 55);
+  assert.equal(centralizationIndex(['open-rules-default', 'discharge-easier', 'restore-committee-staff']), 0);
+});
+
+test('approval rewards votes that match the district', () => {
+  const rSafe = chamber.seats.find((s) => s.lean > 20);
+  const rightBill = { position: 0.6, statusQuo: 0 };
+  assert.ok(approvalChange(rSafe, rightBill, 'yes', 2) > 0);
+  assert.ok(approvalChange(rSafe, rightBill, 'no', 2) < 0);
+});
+
+test('midterm flips some seats and keeps 100 members', () => {
+  const { chamber: after, results, counts } = runMidterm(chamber, { swingToMajority: -3 });
+  assert.equal(after.seats.length, 100);
+  assert.equal((counts.R ?? 0) + (counts.D ?? 0), 100);
+  assert.ok(results.some((r) => !r.won), 'some incumbents lose');
+  assert.ok(results.filter((r) => !r.won).length < 25, 'not a wipeout');
+});

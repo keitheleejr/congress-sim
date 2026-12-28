@@ -1,0 +1,179 @@
+// HTTP API for Congress Sim, written against the web-standard Request/Response so the
+// same code runs in a Netlify Function and in the local dev server.
+//
+// Storage interface (see stores.js):
+//   getJSON(key) -> { value, etag } | null
+//   setJSON(key, value, { onlyIfMatch?, onlyIfNew? }) -> { modified }
+//   list(prefix) -> [key]
+//
+// Keys:
+//   game              the whole game state (written with optimistic concurrency)
+//   ballots/<vote>/<seat>   one ballot per student per vote (no write contention)
+
+import * as G from '../game/game.js';
+import { REFORMS } from '../engine/engine.js';
+
+const json = (data, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+const fail = (message, status = 400) => json({ error: message }, status);
+
+async function loadGame(store) {
+  const got = await store.getJSON('game');
+  if (!got) throw new G.GameError('No game yet. The instructor needs to set one up.', 404);
+  return got;
+}
+
+// Read-modify-write with retries, so simultaneous actions never overwrite each other.
+async function updateGame(store, fn) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { value, etag } = await loadGame(store);
+    const next = await fn(value);
+    const res = await store.setJSON('game', next, { onlyIfMatch: etag });
+    if (res.modified) return next;
+  }
+  throw new G.GameError('The game is busy; try again', 409);
+}
+
+function studentSeat(state, code) {
+  const c = String(code ?? '').trim().toUpperCase();
+  const st = Object.values(state.students).find((s) => s.joinCode === c);
+  if (!st) throw new G.GameError('Unknown join code', 401);
+  if (!st.seatId) return { student: st, seatId: null };
+  return { student: st, seatId: st.seatId };
+}
+
+function requireInstructor(req, env) {
+  const key = req.headers.get('x-instructor-key');
+  if (!env.INSTRUCTOR_KEY) throw new G.GameError('INSTRUCTOR_KEY is not set on the server', 500);
+  if (key !== env.INSTRUCTOR_KEY) throw new G.GameError('Wrong instructor key', 401);
+}
+
+export async function handle(req, { store, env, now = Date.now() }) {
+  const url = new URL(req.url);
+  const path = url.pathname.replace(/^\/api\/?/, '');
+  try {
+    // ---------- Public and student routes ----------
+    if (req.method === 'GET' && path === 'state') {
+      const { value } = await loadGame(store);
+      const code = req.headers.get('x-join-code');
+      const seatId = code ? studentSeat(value, code).seatId : null;
+      const view = G.viewFor(value, seatId);
+      if (seatId) view.me.scoreDetail = G.scoreFor(value, seatId);
+      const open = value.votes.find((v) => v.status === 'open');
+      if (open) {
+        const keys = await store.list(`ballots/${open.id}/`);
+        view.openVoteCount = keys.length;
+        if (seatId) view.myBallot = (await store.getJSON(`ballots/${open.id}/${seatId}`))?.value?.choice ?? null;
+      }
+      return json(view);
+    }
+
+    if (req.method === 'POST' && path === 'join') {
+      const { code } = await req.json();
+      const { value } = await loadGame(store);
+      const { student, seatId } = studentSeat(value, code);
+      return json({ name: student.name, seatId, newRole: student.newRole ?? null });
+    }
+
+    if (req.method === 'POST' && path === 'action') {
+      const body = await req.json();
+      const code = req.headers.get('x-join-code');
+      if (body.type === 'ballot') {
+        const { value } = await loadGame(store);
+        const { seatId } = studentSeat(value, code);
+        if (!seatId) throw new G.GameError('You no longer hold a seat', 403);
+        const ballot = G.castBallot(value, seatId, body.voteId, body.choice);
+        await store.setJSON(`ballots/${ballot.voteId}/${seatId}`, { ...ballot, at: now });
+        return json({ ok: true, ballot });
+      }
+      const next = await updateGame(store, (state) => {
+        const { seatId } = studentSeat(state, code);
+        if (!seatId) throw new G.GameError('You no longer hold a seat', 403);
+        switch (body.type) {
+          case 'weights': return G.setWeights(state, seatId, body.weights);
+          case 'introduce': return G.introduceBill(state, seatId, body.bill, now);
+          case 'cue': return G.setCue(state, seatId, body.billId, body.cue);
+          case 'rule': return G.setRule(state, seatId, body.billId, body.rule);
+          case 'bypass': return G.bypassCommittee(state, seatId, body.billId);
+          case 'spend': return G.spendCapital(state, seatId, body);
+          default: throw new G.GameError(`Unknown action ${body.type}`);
+        }
+      });
+      const { seatId } = studentSeat(next, code);
+      return json({ ok: true, view: G.viewFor(next, seatId) });
+    }
+
+    // ---------- Instructor routes ----------
+    if (path.startsWith('admin')) {
+      requireInstructor(req, env);
+      const sub = path.replace(/^admin\/?/, '');
+
+      if (req.method === 'GET' && sub === 'roster') {
+        const { value } = await loadGame(store);
+        return json(Object.values(value.students).map((s) => {
+          const seat = value.seats.find((x) => x.id === s.seatId);
+          return { studentId: s.id, name: s.name, joinCode: s.joinCode, seatId: s.seatId, role: seat?.role ?? s.newRole, party: seat?.party, district: seat?.districtName, weightsSet: !!s.weights };
+        }));
+      }
+      if (req.method === 'GET' && sub === 'export') {
+        const { value } = await loadGame(store);
+        return new Response(G.rollCallCsv(value), { headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="congress-sim-roll-calls.csv"' } });
+      }
+      if (req.method === 'GET' && sub === 'state') {
+        const { value } = await loadGame(store);
+        return json({ ...value, reforms: Object.fromEntries(Object.entries(REFORMS).map(([k, r]) => [k, r.label])) });
+      }
+      if (req.method === 'GET' && sub === 'backup') {
+        const { value } = await loadGame(store);
+        return new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json', 'content-disposition': `attachment; filename="congress-sim-backup-cycle${value.cycle}.json"` } });
+      }
+
+      if (req.method === 'POST') {
+        const body = await req.json();
+        if (body.type === 'new-game') {
+          const existing = await store.getJSON('game');
+          if (existing && !body.confirmReplace) throw new G.GameError('A game already exists. Send confirmReplace to start over.', 409);
+          const state = G.newGame({ seed: body.seed ?? 2027, roster: body.roster ?? [], settings: body.settings ?? {}, districts: body.districts, now });
+          await store.setJSON('game', state);
+          return json({ ok: true });
+        }
+        if (body.type === 'restore') {
+          await store.setJSON('game', body.state);
+          return json({ ok: true });
+        }
+        const next = await updateGame(store, async (state) => {
+          switch (body.type) {
+            case 'advance': return G.advancePhase(state, now);
+            case 'open-vote': return G.openVote(state, body, now);
+            case 'close-vote': {
+              const keys = await store.list(`ballots/${body.voteId}/`);
+              const ballots = {};
+              for (const k of keys) {
+                const b = (await store.getJSON(k))?.value;
+                if (b) ballots[b.seatId] = b.choice;
+              }
+              return G.closeVote(state, body.voteId, ballots, now);
+            }
+            case 'cue': return G.setCue(state, body.seatId, body.billId, body.cue);
+            case 'rule': return G.setRule(state, 'instructor', body.billId, body.rule);
+            case 'autopilot': return G.setAutopilot(state, body.seatId, body.on);
+            case 'add-student': return G.addStudent(state, body.name, now);
+            case 'remove-student': return G.removeStudent(state, body.studentId, now);
+            case 'move-student': return G.moveStudent(state, body.studentId, body.toSeatId, now);
+            case 'reform': return G.adoptReform(state, body.reformId, now);
+            case 'event': return G.releaseEvent(state, body.card, now);
+            case 'midterm': return G.holdMidterm(state, { swingToMajority: body.swingToMajority ?? -2 }, now);
+            default: throw new G.GameError(`Unknown admin action ${body.type}`);
+          }
+        });
+        return json({ ok: true, phase: next.phase, cycle: next.cycle });
+      }
+    }
+
+    return fail('Not found', 404);
+  } catch (err) {
+    if (err instanceof G.GameError) return fail(err.message, err.status);
+    console.error(err);
+    return fail('Server error', 500);
+  }
+}

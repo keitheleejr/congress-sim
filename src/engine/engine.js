@@ -1,0 +1,405 @@
+// Congress Sim engine.
+// Pure functions shared by the Netlify Functions (server) and the browser.
+// No network, no storage, no clock: same inputs always give the same outputs.
+
+// ---------- Settings ----------
+
+export const DEFAULT_SETTINGS = {
+  seats: 100,
+  majorityParty: 'R',
+  majoritySeats: 54,
+  passThreshold: 51, // yes votes needed on the floor
+  overrideThreshold: 67, // yes votes needed to override a veto
+  senatePivots: [-0.35, 0.35], // filibuster pivots on the -1..+1 scale
+  presidentIdeal: -0.3, // the simulated President's ideal point
+  vetoDistance: 0.6, // President vetoes bills farther than this from the ideal
+  shock: 0.05, // size of the random shock in each bot vote
+  favorUnit: 0.1, // utility one "step" of whip spending buys
+  projectBonus: 0.15, // utility of a district project in the bill
+  districtWeight: 1.0, // how strongly district risk bites, scaled by vulnerability
+};
+
+// Starting rules: committee government, about 1970.
+export const STARTING_RULES = {
+  cueSource: 'chair', // 'chair' (committee government) or 'leader' (party government)
+  chairSelection: 'seniority', // 'seniority' | 'caucus'
+  chairTermLimits: false,
+  speakerControlsRules: false,
+  defaultRule: 'open', // 'open' | 'structured' | 'closed'
+  leadershipBypass: false,
+  committeeStaff: 'full', // 'full' | 'half'
+  earmarks: true,
+  dischargeThreshold: 50,
+  motionToVacate: 'majority-caucus', // 'one-member' | 'nine-members' | 'majority-caucus'
+};
+
+// ---------- Small helpers ----------
+
+export function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function hashString(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+const round2 = (x) => Math.round(x * 100) / 100;
+
+// Normal draw from a uniform source (Box-Muller).
+function normal(rand, sd = 1) {
+  const u = Math.max(rand(), 1e-9);
+  const v = rand();
+  return sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+// District lean (points, + = Republican) to a position on the -1..+1 scale.
+export const leanToIdeal = (lean) => clamp(lean / 40, -1, 1);
+
+// ---------- Districts ----------
+
+// Synthetic districts whose safe/lean/toss-up mix roughly matches the House.
+// Replace with real data via districtsFromRows() once a sample is chosen.
+export function syntheticDistricts(n, seed) {
+  const rand = mulberry32(seed);
+  const leans = [];
+  for (let i = 0; i < n; i++) {
+    // Two-humped distribution: most seats safe, a thin band of toss-ups.
+    const side = rand() < 0.5 ? -1 : 1;
+    const lean = 2 + side * (3 + Math.abs(normal(rand, 13))) + normal(rand, 2.5);
+    leans.push(Math.round(clamp(lean, -40, 40)));
+  }
+  leans.sort((a, b) => a - b);
+  return leans.map((lean, i) => ({
+    id: `D${String(i + 1).padStart(3, '0')}`,
+    name: `District ${i + 1}`,
+    lean,
+    region: null,
+  }));
+}
+
+// rows: [{ district: 'GA-08', lean: 16, region: 'South' }, ...]
+export function districtsFromRows(rows) {
+  return [...rows]
+    .map((r) => ({ id: r.district, name: r.district, lean: Number(r.lean), region: r.region ?? null }))
+    .sort((a, b) => a.lean - b.lean);
+}
+
+// ---------- Roles ----------
+
+// Every role seat, in the order students fill them. A class of N students takes the first N;
+// the rest stay with bots (a bot Speaker or chair gives no cues). Up to 30 students.
+export const ROLE_ORDER = [
+  { role: 'speaker', party: 'maj', pick: 'safe' },
+  { role: 'majority-leader', party: 'maj', pick: 'safe' },
+  { role: 'chair-appropriations', party: 'maj', pick: 'safe', committee: 'appropriations' },
+  { role: 'chair-rules', party: 'maj', pick: 'safe', committee: 'rules' },
+  { role: 'chair-agriculture', party: 'maj', pick: 'safe', committee: 'agriculture' },
+  { role: 'hardliner', party: 'maj', pick: 'extreme' },
+  { role: 'hardliner', party: 'maj', pick: 'extreme' },
+  { role: 'frontliner', party: 'maj', pick: 'vulnerable' },
+  { role: 'minority-leader', party: 'min', pick: 'safe' },
+  { role: 'minority-whip', party: 'min', pick: 'safe' },
+  { role: 'ranking-appropriations', party: 'min', pick: 'safe', committee: 'appropriations' },
+  { role: 'frontliner', party: 'min', pick: 'vulnerable' },
+  { role: 'problem-solver', party: 'maj', pick: 'moderate' },
+  { role: 'problem-solver', party: 'min', pick: 'moderate' },
+  // 15-20
+  { role: 'majority-whip', party: 'maj', pick: 'safe' },
+  { role: 'ranking-agriculture', party: 'min', pick: 'safe', committee: 'agriculture' },
+  { role: 'hardliner', party: 'maj', pick: 'extreme' },
+  { role: 'frontliner', party: 'maj', pick: 'vulnerable' },
+  { role: 'problem-solver', party: 'min', pick: 'moderate' },
+  { role: 'frontliner', party: 'min', pick: 'vulnerable' },
+  // 21-30: rank-and-file members, alternating parties
+  ...Array.from({ length: 10 }, (_, i) => ({ role: 'member', party: i % 2 ? 'min' : 'maj', pick: 'safe' })),
+];
+export const MAX_STUDENTS = ROLE_ORDER.length;
+export const DEFAULT_ROLES = ROLE_ORDER; // kept for older imports
+
+export const COMMITTEES = {
+  appropriations: { name: 'Appropriations', size: 13 },
+  rules: { name: 'Rules', size: 9 },
+  agriculture: { name: 'Agriculture', size: 13 },
+};
+
+// ---------- Chamber ----------
+
+export function generateChamber({ seed = 2027, settings = DEFAULT_SETTINGS, roles = ROLE_ORDER, districts } = {}) {
+  const s = { ...DEFAULT_SETTINGS, ...settings };
+  const rand = mulberry32(seed);
+  const ds = districts ?? syntheticDistricts(s.seats, seed + 1);
+  if (ds.length !== s.seats) throw new Error(`Need ${s.seats} districts, got ${ds.length}`);
+  const maj = s.majorityParty;
+  const min = maj === 'R' ? 'D' : 'R';
+
+  // The most Republican districts go to Republicans, so the majority size is exact.
+  const rSeats = maj === 'R' ? s.majoritySeats : s.seats - s.majoritySeats;
+  const seats = ds.map((d, i) => {
+    const party = i >= s.seats - rSeats ? 'R' : 'D';
+    const partyPull = party === 'R' ? 0.25 : -0.25;
+    const ideology = round2(clamp(leanToIdeal(d.lean) * 0.75 + partyPull + normal(rand, 0.08), -1, 1));
+    const margin = party === 'R' ? d.lean : -d.lean; // how safe the seat is for its party
+    const vulnerability = round2(clamp(1 - Math.max(margin, 0) / 15, 0, 1));
+    const loyalty = round2(clamp(0.55 + 0.3 * (1 - vulnerability) + normal(rand, 0.06), 0.3, 0.95));
+    const price = 2 + Math.round(4 * loyalty + 2 * (1 - vulnerability));
+    return {
+      id: `S${String(i + 1).padStart(3, '0')}`,
+      district: d.id,
+      districtName: d.name,
+      lean: d.lean,
+      region: d.region,
+      party,
+      ideology,
+      loyalty,
+      vulnerability,
+      price,
+      approval: vulnerability > 0.6 ? 50 : 60,
+      controller: 'bot', // 'bot' | 'student' | 'autopilot'
+      studentId: null,
+      role: null,
+      committees: [],
+    };
+  });
+
+  // Assign student roles.
+  const taken = new Set();
+  for (const r of roles) {
+    const party = r.party === 'maj' ? maj : min;
+    const pool = seats.filter((x) => x.party === party && !taken.has(x.id));
+    if (!pool.length) throw new Error(`No ${party} seat left for ${r.role}`);
+    const sign = party === 'R' ? 1 : -1;
+    const safety = (x) => sign * x.lean;
+    let pickFrom;
+    if (r.pick === 'vulnerable') pickFrom = [...pool].sort((a, b) => b.vulnerability - a.vulnerability);
+    else if (r.pick === 'extreme') pickFrom = [...pool].sort((a, b) => sign * b.ideology - sign * a.ideology);
+    else if (r.pick === 'moderate') pickFrom = [...pool].sort((a, b) => Math.abs(a.ideology) - Math.abs(b.ideology));
+    else {
+      // Safe but not the most extreme seats: skip the top fifth by safety.
+      const bySafety = [...pool].sort((a, b) => safety(b) - safety(a));
+      const safe = bySafety.filter((x) => x.vulnerability < 0.2);
+      const from = safe.length >= 6 ? safe : bySafety;
+      pickFrom = from.slice(Math.floor(from.length / 5));
+    }
+    const seat = r.pick === 'safe' ? pickFrom[Math.floor(rand() * pickFrom.length)] : pickFrom[0];
+    taken.add(seat.id);
+    seat.role = r.role;
+    seat.roleOrder = taken.size - 1; // students fill role seats in this order
+    if (r.committee) seat.committees.push(r.committee);
+  }
+
+  // Fill committees: chair/ranking student, then party ratio from bots.
+  for (const [key, c] of Object.entries(COMMITTEES)) {
+    const majCount = Math.ceil(c.size * (s.majoritySeats / s.seats)) + (key === 'rules' ? 2 : 0);
+    const members = seats.filter((x) => x.committees.includes(key));
+    const need = { [maj]: majCount, [min]: c.size - majCount };
+    for (const m of members) need[m.party]--;
+    for (const party of [maj, min]) {
+      const pool = seats.filter((x) => x.party === party && !x.committees.includes(key) && !x.role);
+      for (let k = 0; k < need[party] && pool.length; k++) {
+        const pick = pool.splice(Math.floor(rand() * pool.length), 1)[0];
+        pick.committees.push(key);
+      }
+    }
+  }
+
+  return { seats, settings: s, rules: { ...STARTING_RULES }, majorityParty: maj, minorityParty: min };
+}
+
+// ---------- Voting ----------
+
+// cues for a bill: values -1 (oppose), 0 (silent), +1 (support)
+// { chair: { R, D }, leader: { R, D } } where chair.min is the ranking member's cue.
+export function cueFor(seat, bill, rules) {
+  const src = rules.cueSource === 'leader' ? bill.cues?.leader : bill.cues?.chair;
+  return src?.[seat.party] ?? 0;
+}
+
+// Utility terms for one member on one bill. Exposed so the dashboard can explain a vote.
+export function voteUtility(seat, bill, ctx) {
+  const s = { ...DEFAULT_SETTINGS, ...ctx.settings };
+  const rules = ctx.rules ?? STARTING_RULES;
+  const b = bill.position;
+  const q = bill.statusQuo ?? 0;
+  const x = seat.ideology;
+  const d = leanToIdeal(seat.lean);
+  const cue = ctx.cueOverride ?? cueFor(seat, bill, rules);
+  const favors = (ctx.favors?.[seat.id] ?? 0) * s.favorUnit;
+  const project = rules.earmarks && bill.projects?.includes(seat.id) ? s.projectBonus : 0;
+  // District risk: positive when yes moves policy away from what the district wants.
+  const districtRisk = Math.abs(b - d) - Math.abs(q - d);
+  const shockRand = mulberry32(hashString(`${ctx.voteId ?? bill.id}:${seat.id}`));
+  const shock = (shockRand() * 2 - 1) * s.shock;
+  const uYes = -Math.abs(b - x) + seat.loyalty * cue + favors + project - seat.vulnerability * s.districtWeight * districtRisk + shock;
+  const uNo = -Math.abs(q - x);
+  return { uYes, uNo, terms: { distance: -Math.abs(b - x), cue: seat.loyalty * cue, favors, project, districtRisk: -seat.vulnerability * s.districtWeight * districtRisk, shock, statusQuo: uNo } };
+}
+
+export function botVote(seat, bill, ctx) {
+  const { uYes, uNo } = voteUtility(seat, bill, ctx);
+  return uYes > uNo ? 'yes' : 'no';
+}
+
+// ballots: { [seatId]: 'yes' | 'no' | 'present' } from students. Students who have not
+// voted when the vote closes are counted as not voting, unless their seat is on autopilot.
+export function tallyVote(seats, bill, ctx, ballots = {}, { members } = {}) {
+  const voters = members ? seats.filter((x) => members.includes(x.id)) : seats;
+  const result = { yes: 0, no: 0, present: 0, notVoting: 0, byParty: {}, ballots: {} };
+  for (const seat of voters) {
+    let v;
+    if (seat.controller === 'student') v = ballots[seat.id] ?? 'not-voting';
+    else v = botVote(seat, bill, ctx); // bots and autopilot seats
+    result.ballots[seat.id] = v;
+    const key = v === 'not-voting' ? 'notVoting' : v;
+    result[key]++;
+    result.byParty[seat.party] ??= { yes: 0, no: 0, present: 0, notVoting: 0 };
+    result.byParty[seat.party][key]++;
+  }
+  return result;
+}
+
+export function floorPasses(tally, settings = DEFAULT_SETTINGS) {
+  return tally.yes >= settings.passThreshold && tally.yes > tally.no;
+}
+
+// Committee markup: simple majority of members voting, bots cue off the chair.
+export function committeeVote(chamber, bill, ctx, ballots = {}) {
+  const members = chamber.seats.filter((x) => x.committees.includes(bill.committee)).map((x) => x.id);
+  const tally = tallyVote(chamber.seats, bill, { ...ctx, rules: { ...ctx.rules, cueSource: 'chair' } }, ballots, { members });
+  const staffPenalty = ctx.rules?.committeeStaff === 'half';
+  return { ...tally, members, reported: tally.yes > tally.no, extraSession: staffPenalty };
+}
+
+// ---------- Senate and President ----------
+
+export function senateCheck(bill, settings = DEFAULT_SETTINGS) {
+  const [lo, hi] = settings.senatePivots;
+  const b = bill.position;
+  if (b >= lo && b <= hi) return { outcome: 'passed', position: b };
+  return { outcome: 'amended', position: round2(clamp(b, lo, hi)) };
+}
+
+export function presidentCheck(bill, settings = DEFAULT_SETTINGS) {
+  const dist = Math.abs(bill.position - settings.presidentIdeal);
+  return dist > settings.vetoDistance ? 'veto' : 'sign';
+}
+
+export function overridePasses(tally, settings = DEFAULT_SETTINGS) {
+  return tally.yes >= settings.overrideThreshold;
+}
+
+// ---------- Scoring ----------
+
+// How a recorded vote moves district approval. visibility: 1 (routine) to 3 (headline vote).
+export function approvalChange(seat, bill, vote, visibility = 1) {
+  if (vote !== 'yes' && vote !== 'no') return 0;
+  const d = leanToIdeal(seat.lean);
+  const q = bill.statusQuo ?? 0;
+  const districtWantsYes = Math.abs(bill.position - d) < Math.abs(q - d);
+  const matched = (vote === 'yes') === districtWantsYes;
+  const v = clamp(visibility, 1, 3);
+  return matched ? v : -(1 + Math.round(v * 4 / 3));
+}
+
+// Weighted Fenno score. weights sum to 10, each goal scored 0..100.
+export function fennoScore({ reelection, policy, influence }, weights) {
+  return Math.round(reelection * weights.reelection + policy * weights.policy + influence * weights.influence);
+}
+
+export const CAPITAL_PER_CYCLE = {
+  speaker: 10,
+  'majority-leader': 6,
+  'chair-appropriations': 6,
+  'chair-rules': 6,
+  'chair-agriculture': 6,
+  'minority-leader': 6,
+  'minority-whip': 5,
+  'ranking-appropriations': 4,
+  'ranking-agriculture': 4,
+  'majority-whip': 5,
+  default: 2,
+};
+
+// ---------- Rules regimes ----------
+
+// Each reform's effect on the rules object. The engine reads only the rules object,
+// so a reform changes behavior from the next vote on.
+export const REFORMS = {
+  'caucus-chairs': { label: 'Caucus elects chairs', apply: (r) => ({ ...r, chairSelection: 'caucus' }), centralization: 10 },
+  'chair-term-limits': { label: 'Term limits for chairs', apply: (r) => ({ ...r, chairTermLimits: true }), centralization: 5 },
+  'speaker-names-rules': { label: 'Speaker names Rules Committee members', apply: (r) => ({ ...r, speakerControlsRules: true, cueSource: 'leader' }), centralization: 20 },
+  'closed-rules-default': { label: 'Closed or structured rules by default', apply: (r) => ({ ...r, defaultRule: 'structured' }), centralization: 15 },
+  'open-rules-default': { label: 'Open rules by default', apply: (r) => ({ ...r, defaultRule: 'open' }), centralization: -15 },
+  'leadership-bypass': { label: 'Leadership may bypass committee', apply: (r) => ({ ...r, leadershipBypass: true, cueSource: 'leader' }), centralization: 20 },
+  'cut-committee-staff': { label: 'Cut committee staff by half', apply: (r) => ({ ...r, committeeStaff: 'half' }), centralization: 10 },
+  'restore-committee-staff': { label: 'Restore committee staff', apply: (r) => ({ ...r, committeeStaff: 'full' }), centralization: -10 },
+  'ban-earmarks': { label: 'Ban earmarks', apply: (r) => ({ ...r, earmarks: false }), centralization: 5 },
+  'restore-earmarks': { label: 'Restore earmarks', apply: (r) => ({ ...r, earmarks: true }), centralization: -5 },
+  'discharge-easier': { label: 'Discharge petition at 50 signatures', apply: (r) => ({ ...r, dischargeThreshold: 50 }), centralization: -10 },
+  'discharge-harder': { label: 'Discharge petition at 60 signatures', apply: (r) => ({ ...r, dischargeThreshold: 60 }), centralization: 10 },
+  'vacate-one-member': { label: 'Motion to vacate: any one member', apply: (r) => ({ ...r, motionToVacate: 'one-member' }), centralization: -10 },
+  'vacate-nine-members': { label: 'Motion to vacate: nine members', apply: (r) => ({ ...r, motionToVacate: 'nine-members' }), centralization: -5 },
+};
+
+export const BASE_CENTRALIZATION = 20;
+
+export function applyReform(rules, reformId) {
+  const reform = REFORMS[reformId];
+  if (!reform) throw new Error(`Unknown reform: ${reformId}`);
+  return reform.apply(rules);
+}
+
+export function centralizationIndex(adoptedReformIds) {
+  const total = adoptedReformIds.reduce((sum, id) => sum + (REFORMS[id]?.centralization ?? 0), BASE_CENTRALIZATION);
+  return clamp(total, 0, 100);
+}
+
+// ---------- Midterm ----------
+
+// Win probability from approval, district lean and a national swing (+ helps majority).
+export function winProbability(seat, swingToMajority, majorityParty) {
+  const sign = seat.party === 'R' ? 1 : -1;
+  const partySwing = seat.party === majorityParty ? swingToMajority : -swingToMajority;
+  const z = 0.8 + (seat.approval - 50) / 10 + (sign * seat.lean) / 5 + partySwing / 4; // 0.8 = incumbency
+  return 1 / (1 + Math.exp(-z));
+}
+
+export function runMidterm(chamber, { swingToMajority = -2, seed = 9 } = {}) {
+  const rand = mulberry32(seed);
+  const results = [];
+  const seats = chamber.seats.map((seat) => {
+    const p = winProbability(seat, swingToMajority, chamber.majorityParty);
+    const won = rand() < p;
+    results.push({ seat: seat.id, party: seat.party, controller: seat.controller, p: round2(p), won });
+    if (won) return seat;
+    const party = seat.party === 'R' ? 'D' : 'R';
+    const partyPull = party === 'R' ? 0.25 : -0.25;
+    return {
+      ...seat,
+      party,
+      ideology: round2(clamp(leanToIdeal(seat.lean) * 0.75 + partyPull, -1, 1)),
+      approval: 55,
+      controller: 'bot',
+      studentId: null,
+      role: null,
+      formerStudentId: seat.studentId,
+      formerRole: seat.role,
+      committees: [],
+    };
+  });
+  const counts = seats.reduce((c, x) => ((c[x.party] = (c[x.party] ?? 0) + 1), c), {});
+  const majorityParty = (counts.R ?? 0) > (counts.D ?? 0) ? 'R' : 'D';
+  return { chamber: { ...chamber, seats, majorityParty, minorityParty: majorityParty === 'R' ? 'D' : 'R' }, results, counts };
+}
