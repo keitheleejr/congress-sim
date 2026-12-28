@@ -292,9 +292,9 @@ test('students offer amendments; the instructor opens votes on them', async () =
   const outsider = seatByRole(g, 'chair-appropriations');
   g = introduceBill(g, chair, { title: 'Farm tariffs', committee: 'agriculture', position: 0.5 });
   g = advancePhase(g); // committee
-  assert.throws(() => offerAmendment(g, outsider, 'HR1', { position: 0.2 }), /committee members/);
+  assert.throws(() => offerAmendment(g, outsider, 'HR1', { position: 0.2, note: 'x' }), /committee members/);
   g = offerAmendment(g, ranking, 'HR1', { position: 0.1, note: 'Protect exporters' });
-  assert.throws(() => offerAmendment(g, ranking, 'HR1', { position: 0 }), /already have an amendment/);
+  assert.throws(() => offerAmendment(g, ranking, 'HR1', { position: 0, note: 'Again' }), /already have an amendment/);
   g = openVote(g, { amendmentId: 'A1' });
   assert.equal(g.amendments[0].status, 'voting');
   assert.equal(g.votes[0].kind, 'amendment');
@@ -304,16 +304,45 @@ test('students offer amendments; the instructor opens votes on them', async () =
   assert.ok(['adopted', 'rejected'].includes(g.amendments[0].status));
   if (g.amendments[0].status === 'adopted') assert.equal(g.bills[0].position, 0.1);
   // A waiting amendment lapses when the bill leaves committee.
-  g = offerAmendment(g, chair, 'HR1', { position: 0.3 });
+  g = offerAmendment(g, chair, 'HR1', { position: 0.3, note: 'Narrower' });
   g = withdrawAmendment(g, chair, 'A2');
   assert.equal(g.amendments[1].status, 'withdrawn');
-  g = offerAmendment(g, ranking, 'HR1', { position: 0.05 });
+  g = offerAmendment(g, ranking, 'HR1', { position: 0.05, note: 'Smaller' });
   g = openVote(g, { billId: 'HR1', kind: 'committee' });
   g = closeVote(g, 'V2', { [chair]: 'yes', [ranking]: 'yes' });
   if (g.bills[0].stage === 'floor') assert.equal(g.amendments[2].status, 'lapsed');
   // On the floor (open rule) anyone may offer one.
   if (g.bills[0].stage === 'floor') {
-    g = offerAmendment(g, outsider, 'HR1', { position: 0.0 });
+    g = offerAmendment(g, outsider, 'HR1', { note: 'Strike section 2' });
     assert.equal(g.amendments.at(-1).scope, 'floor');
   }
+});
+
+test('the instructor scores bills and amendments that students describe', async () => {
+  const { scoreBill, offerAmendment, whipCount } = await import('../src/game/game.js');
+  let g = advancePhase(newGame({ roster }));
+  const chair = seatByRole(g, 'chair-agriculture');
+  const ranking = seatByRole(g, 'ranking-agriculture');
+  const long = Array.from({ length: 501 }, () => 'word').join(' ');
+  assert.throws(() => introduceBill(g, chair, { title: 'Too long', committee: 'agriculture', description: long }), /500 words/);
+  g = introduceBill(g, chair, { title: 'Soybean relief', committee: 'agriculture', description: 'Pays farmers hurt by retaliatory tariffs.' });
+  assert.equal(g.bills[0].position, null);
+  assert.equal(whipCount(g, 'HR1').unscored, true);
+  g = advancePhase(g);
+  assert.throws(() => openVote(g, { billId: 'HR1', kind: 'committee' }), /Score H.R. 1/);
+  g = scoreBill(g, 'HR1', -0.2);
+  assert.equal(g.bills[0].position, -0.2);
+  assert.throws(() => offerAmendment(g, ranking, 'HR1', { note: '' }), /Say what/);
+  assert.throws(() => offerAmendment(g, ranking, 'HR1', { note: 'x'.repeat(141) }), /140/);
+  g = offerAmendment(g, ranking, 'HR1', { note: 'Caps payments at $250,000 per farm' });
+  assert.equal(g.amendments[0].position, null);
+  assert.throws(() => openVote(g, { amendmentId: 'A1' }), /Set where/);
+  g = openVote(g, { amendmentId: 'A1', position: 0.0 });
+  assert.equal(g.votes[0].amendment.position, 0);
+  assert.equal(g.amendments[0].from, -0.2);
+  g = closeVote(g, 'V1', {});
+  // Scoring is closed once the committee has voted on the bill itself.
+  g = openVote(g, { billId: 'HR1', kind: 'committee' });
+  g = closeVote(g, 'V2', { [chair]: 'yes', [ranking]: 'yes' });
+  if (g.bills[0].stage !== 'committee') assert.throws(() => scoreBill(g, 'HR1', 0.5), /still in committee/);
 });

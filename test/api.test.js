@@ -51,6 +51,9 @@ test('a full cycle over HTTP, with simultaneous bill introductions', async () =>
   assert.ok(results.every((r) => r.status === 200), JSON.stringify(results.map((r) => r.data.error)));
   const st = (await c.state()).data;
   assert.equal(st.bills.length, 6);
+  // Students cannot set positions; the instructor scores each bill.
+  assert.ok(st.bills.every((b) => b.position === null));
+  for (const [i, b] of st.bills.entries()) assert.equal((await c.admin({ type: 'score', billId: b.id, position: 0.05 * i })).status, 200);
 
   const billId = st.bills[2].id; // position 0.1; a bill at the status quo gains nobody anything
   await c.act(chair.joinCode, { type: 'cue', billId, cue: 1 });

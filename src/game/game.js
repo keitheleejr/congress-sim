@@ -183,7 +183,19 @@ function endCycle(state) {
 
 // ---------- Bills ----------
 
-export function introduceBill(state0, seatId, { title, committee, position, projects = [] }, now = 0) {
+export const DESCRIPTION_WORDS = 500;
+export const AMENDMENT_CHARS = 140;
+const wordCount = (t) => (String(t ?? '').trim().match(/\S+/g) ?? []).length;
+const toPosition = (x) => {
+  if (x === null || x === undefined || x === '') return null;
+  const p = Math.round(clamp(Number(x), -1, 1) * 100) / 100;
+  if (Number.isNaN(p)) throw new GameError('Position must be a number from -1 to +1');
+  return p;
+};
+
+// Students write what a bill does; the instructor places it on the scale (scoreBill).
+// position is accepted here only from trusted callers (tests, instructor tools).
+export function introduceBill(state0, seatId, { title, committee, description = '', position = null, projects = [] }, now = 0) {
   const state = clone(state0);
   if (state.phase !== 'introduction') throw new GameError('Bills can be introduced only in Session 1');
   const seat = seatOf(state, seatId);
@@ -192,23 +204,25 @@ export function introduceBill(state0, seatId, { title, committee, position, proj
   if (mine >= BILLS_PER_MEMBER_PER_CYCLE) throw new GameError(`Limit is ${BILLS_PER_MEMBER_PER_CYCLE} bills per cycle`);
   const t = String(title ?? '').trim().slice(0, 80);
   if (!t) throw new GameError('Give the bill a title');
-  const pos = Math.round(clamp(Number(position), -1, 1) * 100) / 100;
-  if (Number.isNaN(pos)) throw new GameError('Position must be a number from -1 to +1');
+  const desc = String(description ?? '').trim().slice(0, 5000);
+  if (wordCount(desc) > DESCRIPTION_WORDS) throw new GameError(`Keep the description to ${DESCRIPTION_WORDS} words`);
+  const pos = toPosition(position);
   const num = state.bills.length + 1;
   const bill = {
     id: `HR${num}`,
     num: `H.R. ${num}`,
     title: t,
+    description: desc,
     sponsor: seatId,
     committee,
     cycle: state.cycle,
-    position: pos,
+    position: pos, // null until the instructor scores it
     statusQuo: state.settings.statusQuo?.[committee] ?? 0,
     stage: 'committee',
     rule: null,
     projects: state.rules.earmarks ? projects.filter((p) => state.seats.some((s) => s.id === p)).slice(0, 5) : [],
     cues: { chair: {}, leader: {} },
-    history: [{ cycle: state.cycle, text: `Introduced by ${seat.districtName} at ${pos}` }],
+    history: [{ cycle: state.cycle, text: `Introduced by ${seat.districtName}${pos === null ? '' : ` at ${pos}`}` }],
   };
   state.bills.push(bill);
   log(state, now, `${bill.num} ${bill.title} introduced`);
@@ -223,7 +237,7 @@ function sponsorEditable(state, seatId, billId) {
   return bill;
 }
 
-export function editBill(state0, seatId, billId, { title, committee, position }, now = 0) {
+export function editBill(state0, seatId, billId, { title, committee, description, position }, now = 0) {
   const state = clone(state0);
   const bill = sponsorEditable(state, seatId, billId);
   if (title !== undefined) {
@@ -236,15 +250,32 @@ export function editBill(state0, seatId, billId, { title, committee, position },
     bill.committee = committee;
     bill.statusQuo = state.settings.statusQuo?.[committee] ?? 0;
   }
-  if (position !== undefined) {
-    const pos = Math.round(clamp(Number(position), -1, 1) * 100) / 100;
-    if (Number.isNaN(pos)) throw new GameError('Position must be a number from -1 to +1');
-    bill.position = pos;
+  if (description !== undefined) {
+    const d = String(description).trim().slice(0, 5000);
+    if (wordCount(d) > DESCRIPTION_WORDS) throw new GameError(`Keep the description to ${DESCRIPTION_WORDS} words`);
+    bill.description = d;
   }
-  bill.cues = { chair: {}, leader: {} }; // a changed bill needs fresh cues
+  // A revised bill needs a fresh score (unless a trusted caller sets one) and fresh cues.
+  bill.position = toPosition(position);
+  bill.cues = { chair: {}, leader: {} };
   delete state.favors[billId];
-  bill.history.push({ cycle: state.cycle, text: `Revised by sponsor: now at ${bill.position}` });
+  bill.history.push({ cycle: state.cycle, text: 'Revised by sponsor' });
   log(state, now, `${bill.num} revised by its sponsor`);
+  return state;
+}
+
+// Instructor places a bill on the -1..+1 scale. Allowed until the committee votes on it;
+// after that, only amendments move it.
+export function scoreBill(state0, billId, position, now = 0) {
+  const state = clone(state0);
+  const bill = billOf(state, billId);
+  if (bill.stage !== 'committee') throw new GameError('Only bills still in committee can be scored; after markup, amendments move a bill');
+  if (state.votes.some((v) => v.billId === billId && v.status === 'open')) throw new GameError('Close the open vote on this bill first');
+  const pos = toPosition(position);
+  if (pos === null) throw new GameError('Give a position from -1 to +1');
+  bill.position = pos;
+  bill.history.push({ cycle: state.cycle, text: `Scored at ${pos}` });
+  log(state, now, `${bill.num} scored at ${pos}`);
   return state;
 }
 
@@ -357,21 +388,23 @@ export function amendable(state, bill) {
   return { ok: false, why: 'Only bills in committee or on the floor can be amended' };
 }
 
-export function offerAmendment(state0, seatId, billId, { position, note }, now = 0) {
+export function offerAmendment(state0, seatId, billId, { position = null, note }, now = 0) {
   const state = clone(state0);
   const seat = seatOf(state, seatId);
   const bill = billOf(state, billId);
   const a = amendable(state, bill);
   if (!a.ok) throw new GameError(a.why);
   if (a.scope === 'committee' && !seat.committees.includes(bill.committee)) throw new GameError('Only committee members amend a bill in markup', 403);
-  const pos = Math.round(clamp(Number(position), -1, 1) * 100) / 100;
-  if (Number.isNaN(pos)) throw new GameError('Position must be a number from -1 to +1');
-  if (pos === bill.position) throw new GameError('That is where the bill already sits');
+  const text = String(note ?? '').trim();
+  if (!text) throw new GameError('Say what the amendment does');
+  if (text.length > AMENDMENT_CHARS) throw new GameError(`Keep it to ${AMENDMENT_CHARS} characters`);
+  const pos = toPosition(position); // the instructor sets it when opening the vote
+  if (pos !== null && pos === bill.position) throw new GameError('That is where the bill already sits');
   state.amendments ??= [];
   if (state.amendments.some((x) => x.billId === billId && x.author === seatId && x.status === 'pending')) throw new GameError('You already have an amendment waiting on this bill');
-  const am = { id: `A${state.amendments.length + 1}`, billId, author: seatId, position: pos, from: bill.position, scope: a.scope, note: String(note ?? '').slice(0, 140), status: 'pending', cycle: state.cycle, at: now };
+  const am = { id: `A${state.amendments.length + 1}`, billId, author: seatId, position: pos, from: bill.position, scope: a.scope, note: text, status: 'pending', cycle: state.cycle, at: now };
   state.amendments.push(am);
-  log(state, now, `${seatDescribe(state, seat)} offered an amendment to ${bill.num} (${bill.position} to ${pos})`);
+  log(state, now, `${seatDescribe(state, seat)} offered an amendment to ${bill.num}`);
   return state;
 }
 
@@ -386,20 +419,25 @@ export function withdrawAmendment(state0, seatId, amendmentId) {
 
 const seatDescribe = (state, seat) => (seat.studentId ? state.students[seat.studentId].name : seat.districtName);
 
-export function openVote(state0, { billId, kind, amendment, amendmentId }, now = 0) {
+export function openVote(state0, { billId, kind, amendment, amendmentId, position }, now = 0) {
   const state = clone(state0);
   if (state.votes.some((v) => v.status === 'open')) throw new GameError('Another vote is open');
   if (amendmentId) {
     const am = (state.amendments ?? []).find((x) => x.id === amendmentId);
     if (!am || am.status !== 'pending') throw new GameError('That amendment is not waiting for a vote');
+    const pos = toPosition(position ?? am.position);
+    if (pos === null) throw new GameError('Set where the amendment moves the bill');
+    am.position = pos;
+    am.from = state.bills.find((b) => b.id === am.billId)?.position ?? am.from;
     billId = am.billId;
     kind = 'amendment';
-    amendment = { position: am.position, author: am.author, id: am.id };
+    amendment = { position: pos, author: am.author, id: am.id };
   }
   const bill = billOf(state, billId);
   const need = { committee: 'committee', floor: 'floor', amendment: ['committee', 'floor'], override: 'vetoed' }[kind];
   if (!need) throw new GameError('Unknown vote kind');
   if (![need].flat().includes(bill.stage)) throw new GameError(`${bill.num} is not at a stage for a ${kind} vote`);
+  if (bill.position === null || bill.position === undefined) throw new GameError(`Score ${bill.num} on the left-right scale before any vote`);
   if (kind === 'amendment') {
     if (bill.stage === 'floor' && bill.rule === 'closed') throw new GameError('Closed rule: no floor amendments');
     const used = state.votes.filter((v) => v.billId === billId && v.kind === 'amendment' && v.stage === 'floor').length;
@@ -757,6 +795,7 @@ export function canWhip(state, seatId, bill) {
 // Students are listed as uncounted: only they know how they will vote.
 export function whipCount(state, billId) {
   const bill = billOf(state, billId);
+  if (bill.position === null || bill.position === undefined) return { billId, unscored: true };
   const inCommittee = bill.stage === 'committee';
   const ctx = ctxFor(state, { favors: state.favors[billId] ?? {}, ...(inCommittee ? { rules: { ...state.rules, cueSource: 'chair' } } : {}) });
   const pool = inCommittee ? state.seats.filter((s) => s.committees.includes(bill.committee)) : state.seats;

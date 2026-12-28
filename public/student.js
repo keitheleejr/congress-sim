@@ -1,4 +1,4 @@
-import { api, toast, esc, fmtPos, roleLabel, COMMITTEE_LABELS, STAGE_LABELS } from './shared.js';
+import { api, toast, esc, fmtPos, wordCount, roleLabel, COMMITTEE_LABELS, STAGE_LABELS } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
 let code = localStorage.getItem('cs-code');
@@ -129,25 +129,27 @@ function renderIntro(mySeat) {
   if (editing && !bill) editing = null;
   card.dataset.mode = editing ?? 'new';
   const mineCount = view.bills.filter((b) => b.sponsor === mySeat.id && b.cycle === view.cycle && b.stage !== 'withdrawn').length;
-  const v = bill ?? { title: '', committee: 'agriculture', position: 0 };
+  const v = bill ?? { title: '', committee: 'agriculture', description: '' };
   card.innerHTML = `<h2>${bill ? `Revise ${esc(bill.num)}` : 'Introduce a bill'}</h2>
-    <p class="muted">${bill ? 'Changes clear the cues already given, so leaders and chairs will need to set them again.' : `${mineCount} of 2 used this cycle.`}</p>
+    <p class="muted">${bill ? 'Revising clears the score and the cues, so the instructor rescores it and leaders weigh in again.' : `${mineCount} of 2 used this cycle. Say what the bill does; your instructor places it on the left-right scale.`}</p>
     <form id="iform">
       <label for="bt">Title</label><input id="bt" type="text" maxlength="80" required value="${esc(v.title)}">
       <label for="bc">Committee</label><select id="bc">${Object.entries(COMMITTEE_LABELS).filter(([k]) => k !== 'rules').map(([k, label]) => `<option value="${k}" ${v.committee === k ? 'selected' : ''}>${label}</option>`).join('')}</select>
-      <label for="bp">Position: <span id="bpv">${fmtPos(v.position)}</span> <span class="muted">(left −1 to right +1)</span></label>
-      <input id="bp" type="range" min="-1" max="1" step="0.05" value="${v.position}">
+      <label for="bd">What the bill does <span class="muted" id="bdc"></span></label>
+      <textarea id="bd" required style="min-height:160px" placeholder="Who it affects, what it changes, what it costs, how it is paid for.">${esc(v.description ?? '')}</textarea>
       <div class="row" style="margin-top:12px">
         <button class="btn primary" type="submit" ${!bill && mineCount >= 2 ? 'disabled' : ''}>${bill ? 'Save changes' : 'Introduce'}</button>
         ${bill ? '<button class="btn" type="button" id="bcancel">Cancel</button>' : ''}
       </div>
     </form>`;
   const f = $('iform');
-  $('bp').addEventListener('input', () => ($('bpv').textContent = fmtPos(+$('bp').value)));
+  const count = () => { const n = wordCount($('bd').value); $('bdc').textContent = `(${n} of 500 words)`; $('bdc').style.color = n > 500 ? 'var(--warn)' : ''; };
+  $('bd').addEventListener('input', count); count();
   if (bill) $('bcancel').onclick = () => { editing = null; document.activeElement?.blur(); renderIntro(mySeat); };
   f.addEventListener('submit', (e) => {
     e.preventDefault();
-    const data = { title: $('bt').value, committee: $('bc').value, position: +$('bp').value };
+    if (wordCount($('bd').value) > 500) return toast('Keep the description to 500 words', true);
+    const data = { title: $('bt').value, committee: $('bc').value, description: $('bd').value };
     if (bill) { const id = editing; editing = null; act({ type: 'edit-bill', billId: id, bill: data }, 'Bill revised'); }
     else act({ type: 'introduce', bill: data }, 'Bill introduced');
   });
@@ -177,29 +179,24 @@ function renderAmend(mySeat) {
   card.classList.remove('hidden');
   if (inUse(card)) return;
   const label = { pending: 'Waiting for a vote', voting: 'Being voted on', adopted: 'Adopted', rejected: 'Rejected', withdrawn: 'Withdrawn', lapsed: 'Lapsed' };
-  const first = bills[0];
   card.innerHTML = `<h2>Offer an amendment</h2>
-    ${bills.length ? `<p class="muted">An amendment moves the bill to a new position. ${view.phase === 'committee' ? 'In markup, only committee members vote on it.' : 'The whole House votes on it.'} The instructor calls the vote.</p>
+    ${bills.length ? `<p class="muted">Say what your amendment does. ${view.phase === 'committee' ? 'In markup, only committee members vote on it.' : 'The whole House votes on it.'} Your instructor decides how far it moves the bill and calls the vote.</p>
     <form id="aform">
-      <label for="ab">Bill</label><select id="ab">${bills.map((b) => `<option value="${b.id}" data-pos="${b.position}">${esc(b.num)} ${esc(b.title)} (now ${fmtPos(b.position)}${b.rule ? `, ${b.rule} rule` : ''})</option>`).join('')}</select>
-      <label for="ap">Move it to: <span id="apv">${fmtPos(first.position)}</span></label>
-      <input id="ap" type="range" min="-1" max="1" step="0.05" value="${first.position}">
-      <label for="an">What it does <span class="muted">(optional, 140 characters)</span></label>
-      <input id="an" type="text" maxlength="140" placeholder="e.g. Exempts farm equipment from the new tariffs">
+      <label for="ab">Bill</label><select id="ab">${bills.map((b) => `<option value="${b.id}">${esc(b.num)} ${esc(b.title)}${b.rule ? ` (${b.rule} rule)` : ''}</option>`).join('')}</select>
+      <label for="an">What it does <span class="muted" id="anc">(0 of 140 characters)</span></label>
+      <input id="an" type="text" maxlength="140" required placeholder="e.g. Exempts farm equipment from the new tariffs">
       <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">Offer amendment</button></div>
     </form>` : '<p class="muted">No bill you can amend right now.</p>'}
     ${mine.length ? `<div style="margin-top:14px">${mine.map((a) => {
       const b = view.bills.find((x) => x.id === a.billId);
-      return `<div class="between" style="border-top:1px solid var(--line-soft);padding:8px 0;font-size:14px"><span>${esc(b?.num)}: ${fmtPos(a.from)} → ${fmtPos(a.position)}<br><span class="muted">${label[a.status] ?? a.status}</span></span>
+      return `<div class="between" style="border-top:1px solid var(--line-soft);padding:8px 0;font-size:14px"><span><b>${esc(b?.num)}:</b> ${esc(a.note)}${a.position !== null && a.position !== undefined ? ` <span class="muted">(${fmtPos(a.from)} → ${fmtPos(a.position)})</span>` : ''}<br><span class="muted">${label[a.status] ?? a.status}</span></span>
         ${a.status === 'pending' ? `<button class="btn small" type="button" data-unamend="${a.id}">Withdraw</button>` : ''}</div>`;
     }).join('')}</div>` : ''}`;
   if (bills.length) {
-    const sync = () => { $('apv').textContent = fmtPos(+$('ap').value); };
-    $('ab').onchange = () => { $('ap').value = $('ab').selectedOptions[0].dataset.pos; sync(); };
-    $('ap').addEventListener('input', sync);
+    $('an').addEventListener('input', () => ($('anc').textContent = `(${$('an').value.length} of 140 characters)`));
     $('aform').addEventListener('submit', (e) => {
       e.preventDefault();
-      act({ type: 'amend', billId: $('ab').value, position: +$('ap').value, note: $('an').value }, 'Amendment offered');
+      act({ type: 'amend', billId: $('ab').value, note: $('an').value }, 'Amendment offered');
     });
   }
   card.querySelectorAll('[data-unamend]').forEach((b) => (b.onclick = () => act({ type: 'withdraw-amendment', amendmentId: b.dataset.unamend }, 'Amendment withdrawn')));
@@ -240,7 +237,10 @@ function renderVote(mySeat) {
   const eligible = !open.members || open.members.includes(mySeat.id);
   card.classList.remove('hidden');
   const kind = { committee: 'Committee vote', floor: 'Floor vote', amendment: 'Amendment vote', override: 'Veto override vote' }[open.kind];
-  const target = open.kind === 'amendment' ? `Amendment moving the bill to ${fmtPos(open.amendment.position)}` : `Bill at ${fmtPos(bill.position)}`;
+  const am = open.amendment?.id ? (view.amendments ?? []).find((a) => a.id === open.amendment.id) : null;
+  const target = open.kind === 'amendment'
+    ? `Amendment${am ? `: “${esc(am.note)}”` : ''} — moves the bill from ${fmtPos(bill.position)} to ${fmtPos(open.amendment.position)}`
+    : `Bill at ${fmtPos(bill.position)}`;
   card.innerHTML = `<div class="between"><h2>${kind} open</h2><span class="muted">${view.openVoteCount ?? 0} students have voted</span></div>
     <p style="margin:8px 0 0;font-weight:600">${esc(bill.num)} ${esc(bill.title)}</p>
     <p class="muted" style="margin:4px 0 0">${target}${bill.rule ? ` · ${bill.rule} rule` : ''}</p>
@@ -266,6 +266,11 @@ async function renderWhip(mySeat) {
   let w;
   try { w = await api(`whip?bill=${whipBill}`, { code }); } catch (err) { card.classList.add('hidden'); return; }
   card.classList.remove('hidden');
+  if (w.unscored) {
+    card.innerHTML = `<div class="between"><h2>Whip count</h2><select id="whip-pick" aria-label="Bill to whip" style="width:auto;min-width:260px">${bills.map((b) => `<option value="${b.id}" ${b.id === whipBill ? 'selected' : ''}>${esc(b.num)} ${esc(b.title)}</option>`).join('')}</select></div><p class="muted">This bill has not been scored yet, so there is nothing to count.</p>`;
+    $('whip-pick').onchange = (e) => { whipBill = e.target.value; e.target.blur(); renderWhip(mySeat); };
+    return;
+  }
   const gettable = w.members.filter((m) => m.vote === 'no' && m.steps > 0 && m.steps <= 5).sort((a, b) => a.cost - b.cost).slice(0, 12);
   const soft = w.members.filter((m) => m.vote === 'yes' && !m.firm && !m.student);
   const studs = w.members.filter((m) => m.student);
@@ -285,7 +290,7 @@ async function renderWhip(mySeat) {
 }
 
 function renderScale(me) {
-  const live = view.bills.filter((b) => b.cycle === view.cycle && !['tabled', 'died', 'withdrawn'].includes(b.stage));
+  const live = view.bills.filter((b) => b.cycle === view.cycle && b.position !== null && !['tabled', 'died', 'withdrawn'].includes(b.stage));
   const marks = live.map((b, i) => ({ label: b.num, p: b.position, color: '#3E6FB0', below: i % 2 === 0 }));
   if (me) marks.push({ label: 'You', p: me.ideology, color: '#15202B', below: false, bold: true });
   const pct = (p) => ((p + 1) / 2) * 100;
@@ -324,10 +329,10 @@ function renderBills(mySeat) {
   const cueKind = view.rules.cueSource === 'leader' ? 'leader' : 'chair';
   $('bills').innerHTML = `<thead><tr><th>Bill</th><th>Committee</th><th>Stage</th><th>Position</th><th>Cues (${cueKind === 'leader' ? 'party leaders' : 'chair / ranking'})</th></tr></thead><tbody>
     ${bills.map((b) => `<tr>
-      <td><div style="font-weight:600">${esc(b.num)} ${esc(b.title)}</div><div class="muted">Sponsor: ${esc(seatName(b.sponsor))} · cycle ${b.cycle}</div>${sponsorControls(b, mySeat)}${cueControls(b, mySeat)}${ruleControls(b, mySeat)}${bypassControls(b, mySeat)}</td>
+      <td><div style="font-weight:600">${esc(b.num)} ${esc(b.title)}</div><div class="muted">Sponsor: ${esc(seatName(b.sponsor))} · cycle ${b.cycle}</div>${b.description ? `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">What it does</summary><p style="margin:6px 0 0;white-space:pre-line;font-size:14px">${esc(b.description)}</p></details>` : ''}${sponsorControls(b, mySeat)}${cueControls(b, mySeat)}${ruleControls(b, mySeat)}${bypassControls(b, mySeat)}</td>
       <td>${COMMITTEE_LABELS[b.committee]}</td>
       <td><span class="pill ${b.stage}">${STAGE_LABELS[b.stage] ?? b.stage}</span>${b.rule ? `<div class="muted">${b.rule} rule</div>` : ''}${(() => { const n = (view.amendments ?? []).filter((a) => a.billId === b.id && a.status === 'pending').length; return n ? `<div class="muted">${n} amendment${n > 1 ? 's' : ''} waiting</div>` : ''; })()}</td>
-      <td style="font-variant-numeric:tabular-nums">${fmtPos(b.position)}</td>
+      <td style="font-variant-numeric:tabular-nums">${b.position === null ? '<span class="muted">Awaiting score</span>' : fmtPos(b.position)}</td>
       <td class="muted">R ${cueText(b.cues?.[cueKind]?.R)}<br>D ${cueText(b.cues?.[cueKind]?.D)}</td>
     </tr>`).join('') || '<tr><td colspan="5" class="muted">No bills yet.</td></tr>'}</tbody>`;
   $('bills').querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {

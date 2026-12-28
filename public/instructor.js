@@ -130,15 +130,20 @@ function renderVotePanel() {
       const who = state.seats.find((x) => x.id === a.author);
       return `<div style="border-top:1px solid var(--line-soft);padding:10px 0">
         <div><b>${esc(b.num)}</b> ${esc(b.title)}</div>
-        <div class="muted">${esc(who ? seatLabel(who) : a.author)} · ${a.scope} · ${fmtPos(b.position)} → ${fmtPos(a.position)}</div>
-        ${a.note ? `<div style="font-size:14px;margin-top:2px">“${esc(a.note)}”</div>` : ''}
-        <div class="row" style="margin-top:6px"><button class="btn small primary" type="button" data-open-am="${a.id}">Open vote</button></div>
+        <div class="muted">${esc(who ? seatLabel(who) : a.author)} · ${a.scope} · bill now at ${fmtPos(b.position)}</div>
+        <div style="font-size:14px;margin-top:2px">“${esc(a.note)}”</div>
+        <div class="row" style="margin-top:6px;flex-wrap:nowrap">
+          <label for="ampos-${a.id}" style="margin:0;white-space:nowrap">Moves it to</label>
+          <input id="ampos-${a.id}" type="number" min="-1" max="1" step="0.05" value="${a.position ?? b.position}" style="width:90px;min-height:34px">
+          <button class="btn small primary" type="button" data-open-am="${a.id}">Open vote</button>
+        </div>
       </div>`;
     }).join('')}<hr style="border:none;border-top:1px solid var(--line);margin:12px 0">` : '';
   const kindsFor = (b) => ({ committee: ['committee', 'amendment'], floor: ['floor', 'amendment'], vetoed: ['override'] }[b.stage] ?? []);
-  const options = state.bills.filter((b) => kindsFor(b).length).flatMap((b) => kindsFor(b).map((k) => `<option value="${b.id}|${k}">${esc(b.num)} ${esc(b.title)} · ${k}</option>`));
+  const unscored = state.bills.filter((b) => b.position === null && b.stage === 'committee');
+  const options = state.bills.filter((b) => kindsFor(b).length && b.position !== null).flatMap((b) => kindsFor(b).map((k) => `<option value="${b.id}|${k}">${esc(b.num)} ${esc(b.title)} · ${k}</option>`));
   panel.innerHTML = `${waitingHtml}<h2>Open a vote</h2>
-    <p class="muted">Pick "amendment" to offer one yourself on a student's behalf.</p>
+    <p class="muted">Pick "amendment" to offer one yourself on a student's behalf.${unscored.length ? ` ${unscored.length} bill${unscored.length > 1 ? 's need' : ' needs'} a score before a vote (see Bills).` : ''}</p>
     ${options.length ? `<form id="vote-form">
       <label for="vf-pick">Bill and vote</label><select id="vf-pick">${options.join('')}</select>
       <div id="amend-fields" class="hidden">
@@ -147,7 +152,8 @@ function renderVotePanel() {
       </div>
       <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">Open the vote</button></div>
     </form>` : '<p class="muted">No bill is at a stage for a vote.</p>'}`;
-  panel.querySelectorAll('[data-open-am]').forEach((b) => (b.onclick = () => admin({ type: 'open-vote', amendmentId: b.dataset.openAm }, 'Amendment vote opened')));
+  panel.querySelectorAll('[data-open-am]').forEach((b) => (b.onclick = () =>
+    admin({ type: 'open-vote', amendmentId: b.dataset.openAm, position: +$(`ampos-${b.dataset.openAm}`).value }, 'Amendment vote opened')));
   const f = $('vote-form');
   if (!f) return;
   const sync = () => $('amend-fields').classList.toggle('hidden', !$('vf-pick').value.endsWith('|amendment'));
@@ -194,16 +200,29 @@ function renderRoster() {
 
 function renderBills() {
   const t = $('bills');
+  if (inUse(t)) return;
   const stud = (id) => { const s = state.seats.find((x) => x.id === id); return s ? seatLabel(s) : id; };
-  t.innerHTML = `<thead><tr><th>Bill</th><th>Committee</th><th>Stage</th><th>Position</th><th></th></tr></thead><tbody>
+  const sq = (b) => state.settings.statusQuo?.[b.committee] ?? 0;
+  t.innerHTML = `<thead><tr><th>Bill</th><th>Committee</th><th>Stage</th><th>Position</th></tr></thead><tbody>
     ${[...state.bills].reverse().map((b) => `<tr>
-      <td><b>${esc(b.num)}</b> ${esc(b.title)}<div class="muted">${esc(stud(b.sponsor))} · cycle ${b.cycle}</div></td>
+      <td><b>${esc(b.num)}</b> ${esc(b.title)}<div class="muted">${esc(stud(b.sponsor))} · cycle ${b.cycle}</div>
+        ${b.description ? `<details ${b.position === null ? 'open' : ''} style="margin-top:4px"><summary class="muted" style="cursor:pointer">What it does</summary><p style="margin:6px 0 0;white-space:pre-line;font-size:14px">${esc(b.description)}</p></details>` : ''}
+        ${b.stage === 'reported' ? `<div class="row" style="margin-top:6px">${['open', 'structured', 'closed'].map((r) => `<button class="btn small" data-rule="${r}" data-bill="${b.id}" type="button">${r} rule</button>`).join('')}</div>` : ''}
+      </td>
       <td>${COMMITTEE_LABELS[b.committee]}</td>
       <td><span class="pill ${b.stage}">${STAGE_LABELS[b.stage] ?? b.stage}</span>${b.rule ? `<div class="muted">${b.rule} rule</div>` : ''}</td>
-      <td>${fmtPos(b.position)}</td>
-      <td>${b.stage === 'reported' ? `<div class="row">${['open', 'structured', 'closed'].map((r) => `<button class="btn small" data-rule="${r}" data-bill="${b.id}" type="button">${r}</button>`).join('')}</div>` : ''}</td>
-    </tr>`).join('') || '<tr><td colspan="5" class="muted">No bills yet.</td></tr>'}</tbody>`;
+      <td style="min-width:190px">${b.stage === 'committee' ? `
+        <div class="row" style="flex-wrap:nowrap"><input type="number" min="-1" max="1" step="0.05" id="score-${b.id}" value="${b.position ?? ''}" placeholder="−1 to +1" aria-label="Score for ${esc(b.num)}" style="width:90px;min-height:34px">
+        <button class="btn small ${b.position === null ? 'primary' : ''}" type="button" data-score="${b.id}">${b.position === null ? 'Score' : 'Rescore'}</button></div>
+        <div class="muted">−1 liberal · +1 conservative · status quo ${fmtPos(sq(b))}</div>`
+        : fmtPos(b.position)}</td>
+    </tr>`).join('') || '<tr><td colspan="4" class="muted">No bills yet.</td></tr>'}</tbody>`;
   t.querySelectorAll('[data-rule]').forEach((b) => (b.onclick = () => admin({ type: 'rule', billId: b.dataset.bill, rule: b.dataset.rule }, 'Rule set')));
+  t.querySelectorAll('[data-score]').forEach((b) => (b.onclick = () => {
+    const v = $(`score-${b.dataset.score}`).value;
+    if (v === '') return toast('Enter a score from -1 to +1', true);
+    admin({ type: 'score', billId: b.dataset.score, position: +v }, 'Bill scored');
+  }));
 }
 
 // ---------- Wiring ----------

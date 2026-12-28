@@ -21,7 +21,8 @@ export function toast(msg, isErr = false) {
 }
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const fmtPos = (p) => (p > 0 ? `+${Number(p).toFixed(2)}` : Number(p).toFixed(2)).replace('-', '−');
+export const fmtPos = (p) => (p === null || p === undefined ? '—' : (p > 0 ? `+${Number(p).toFixed(2)}` : Number(p).toFixed(2)).replace('-', '−'));
+export const wordCount = (t) => (String(t ?? '').trim().match(/\S+/g) ?? []).length;
 
 export const ROLE_LABELS = {
   speaker: 'Speaker', 'majority-leader': 'Majority Leader', 'majority-whip': 'Majority Whip',

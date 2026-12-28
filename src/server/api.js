@@ -101,10 +101,11 @@ export async function handle(req, { store, env, now = Date.now() }) {
         if (!seatId) throw new G.GameError('You no longer hold a seat', 403);
         switch (body.type) {
           case 'weights': return G.setWeights(state, seatId, body.weights);
-          case 'introduce': return G.introduceBill(state, seatId, body.bill, now);
-          case 'edit-bill': return G.editBill(state, seatId, body.billId, body.bill ?? {}, now);
+          // Students describe bills and amendments; only the instructor sets positions.
+          case 'introduce': return G.introduceBill(state, seatId, { ...body.bill, position: null }, now);
+          case 'edit-bill': return G.editBill(state, seatId, body.billId, { ...(body.bill ?? {}), position: null }, now);
           case 'withdraw-bill': return G.withdrawBill(state, seatId, body.billId, now);
-          case 'amend': return G.offerAmendment(state, seatId, body.billId, body, now);
+          case 'amend': return G.offerAmendment(state, seatId, body.billId, { note: body.note }, now);
           case 'withdraw-amendment': return G.withdrawAmendment(state, seatId, body.amendmentId);
           case 'cue': return G.setCue(state, seatId, body.billId, body.cue);
           case 'rule': return G.setRule(state, seatId, body.billId, body.rule);
@@ -174,6 +175,7 @@ export async function handle(req, { store, env, now = Date.now() }) {
             }
             case 'cue': return G.setCue(state, body.seatId, body.billId, body.cue);
             case 'rule': return G.setRule(state, 'instructor', body.billId, body.rule);
+            case 'score': return G.scoreBill(state, body.billId, body.position, now);
             case 'autopilot': return G.setAutopilot(state, body.seatId, body.on);
             case 'add-student': return G.addStudent(state, body.name, now);
             case 'remove-student': return G.removeStudent(state, body.studentId, now);
