@@ -74,6 +74,7 @@ export function newGame({ seed = 2027, roster = [], settings = {}, districts, no
     capital,
     scores: Object.fromEntries(chamber.seats.map((s) => [s.id, { policy: 0, influence: 0 }])),
     deals: [],
+    amendments: [], // offered by students; the instructor opens votes on them
     events: [],
     history: [{ cycle: 0, centralization: centralizationIndex([]), billsPassed: 0, publicApproval: 45 }],
     publicApproval: 45,
@@ -286,7 +287,12 @@ export function setCue(state0, seatId, billId, cue) {
 
 // A reported bill heads to the floor. Before the Speaker controls the Rules Committee it
 // gets the default rule at once; after, it waits for leadership to choose one.
+function lapseAmendments(state, bill, scope) {
+  for (const x of state.amendments ?? []) if (x.billId === bill.id && x.status === 'pending' && x.scope === scope) x.status = 'lapsed';
+}
+
 function reportToFloor(state, bill) {
+  lapseAmendments(state, bill, 'committee');
   if (state.rules.speakerControlsRules) { bill.stage = 'reported'; return; }
   bill.rule = state.rules.defaultRule;
   bill.stage = 'floor';
@@ -339,9 +345,57 @@ export function spendCapital(state0, seatId, { billId, targetSeat, steps = 1 }) 
 // ---------- Votes ----------
 
 // kind: 'committee' | 'floor' | 'amendment' | 'override'
-export function openVote(state0, { billId, kind, amendment }, now = 0) {
+// Whether a bill can take an amendment right now, and who may offer one.
+export function amendable(state, bill) {
+  if (bill.stage === 'committee') return { ok: true, scope: 'committee' };
+  if (bill.stage === 'floor') {
+    if (bill.rule === 'closed') return { ok: false, why: 'Closed rule: no floor amendments' };
+    const used = state.votes.filter((v) => v.billId === bill.id && v.kind === 'amendment' && v.stage === 'floor').length;
+    if (bill.rule === 'structured' && used >= 2) return { ok: false, why: 'Structured rule: both amendment votes are used' };
+    return { ok: true, scope: 'floor' };
+  }
+  return { ok: false, why: 'Only bills in committee or on the floor can be amended' };
+}
+
+export function offerAmendment(state0, seatId, billId, { position, note }, now = 0) {
+  const state = clone(state0);
+  const seat = seatOf(state, seatId);
+  const bill = billOf(state, billId);
+  const a = amendable(state, bill);
+  if (!a.ok) throw new GameError(a.why);
+  if (a.scope === 'committee' && !seat.committees.includes(bill.committee)) throw new GameError('Only committee members amend a bill in markup', 403);
+  const pos = Math.round(clamp(Number(position), -1, 1) * 100) / 100;
+  if (Number.isNaN(pos)) throw new GameError('Position must be a number from -1 to +1');
+  if (pos === bill.position) throw new GameError('That is where the bill already sits');
+  state.amendments ??= [];
+  if (state.amendments.some((x) => x.billId === billId && x.author === seatId && x.status === 'pending')) throw new GameError('You already have an amendment waiting on this bill');
+  const am = { id: `A${state.amendments.length + 1}`, billId, author: seatId, position: pos, from: bill.position, scope: a.scope, note: String(note ?? '').slice(0, 140), status: 'pending', cycle: state.cycle, at: now };
+  state.amendments.push(am);
+  log(state, now, `${seatDescribe(state, seat)} offered an amendment to ${bill.num} (${bill.position} to ${pos})`);
+  return state;
+}
+
+export function withdrawAmendment(state0, seatId, amendmentId) {
+  const state = clone(state0);
+  const am = (state.amendments ?? []).find((x) => x.id === amendmentId);
+  if (!am || am.author !== seatId) throw new GameError('No such amendment of yours', 404);
+  if (am.status !== 'pending') throw new GameError('Only a waiting amendment can be withdrawn');
+  am.status = 'withdrawn';
+  return state;
+}
+
+const seatDescribe = (state, seat) => (seat.studentId ? state.students[seat.studentId].name : seat.districtName);
+
+export function openVote(state0, { billId, kind, amendment, amendmentId }, now = 0) {
   const state = clone(state0);
   if (state.votes.some((v) => v.status === 'open')) throw new GameError('Another vote is open');
+  if (amendmentId) {
+    const am = (state.amendments ?? []).find((x) => x.id === amendmentId);
+    if (!am || am.status !== 'pending') throw new GameError('That amendment is not waiting for a vote');
+    billId = am.billId;
+    kind = 'amendment';
+    amendment = { position: am.position, author: am.author, id: am.id };
+  }
   const bill = billOf(state, billId);
   const need = { committee: 'committee', floor: 'floor', amendment: ['committee', 'floor'], override: 'vetoed' }[kind];
   if (!need) throw new GameError('Unknown vote kind');
@@ -360,13 +414,14 @@ export function openVote(state0, { billId, kind, amendment }, now = 0) {
     cycle: state.cycle,
     status: 'open',
     openedAt: now,
-    amendment: kind === 'amendment' ? { position: clamp(Number(amendment.position), -1, 1), author: amendment.author ?? null } : null,
+    amendment: kind === 'amendment' ? { position: clamp(Number(amendment.position), -1, 1), author: amendment.author ?? null, id: amendment.id ?? null } : null,
     members: kind === 'committee' || (kind === 'amendment' && bill.stage === 'committee')
       ? state.seats.filter((s) => s.committees.includes(bill.committee)).map((s) => s.id)
       : null,
     result: null,
   };
   state.votes.push(vote);
+  if (vote.amendment?.id) state.amendments.find((x) => x.id === vote.amendment.id).status = 'voting';
   log(state, now, `Vote ${vote.id} opened: ${kind} on ${bill.num}`);
   return state;
 }
@@ -407,7 +462,7 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
 
   if (vote.kind === 'committee') {
     bill.history.push({ cycle: state.cycle, text: passed ? `Reported ${tally.yes}-${tally.no}` : `Tabled ${tally.yes}-${tally.no}` });
-    if (passed) reportToFloor(state, bill); else bill.stage = 'tabled';
+    if (passed) reportToFloor(state, bill); else { bill.stage = 'tabled'; lapseAmendments(state, bill, 'committee'); }
     if (passed) bump(state, roleSeat(state, `chair-${bill.committee}`), 'influence', 3);
   } else if (vote.kind === 'amendment') {
     if (passed) {
@@ -415,7 +470,12 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
       if (vote.amendment.author) bump(state, vote.amendment.author, 'policy', 8);
     }
     bill.history.push({ cycle: state.cycle, text: `Amendment to ${vote.amendment.position} ${passed ? 'adopted' : 'rejected'} ${tally.yes}-${tally.no}` });
+    const am = vote.amendment.id && state.amendments.find((x) => x.id === vote.amendment.id);
+    if (am) am.status = passed ? 'adopted' : 'rejected';
+    // Other waiting amendments were written against the old text; they stay, measured from the new position.
+    if (passed) for (const x of state.amendments ?? []) if (x.billId === bill.id && x.status === 'pending') x.from = bill.position;
   } else if (vote.kind === 'floor') {
+    lapseAmendments(state, bill, 'floor');
     applyApproval(state, bill, tally.ballots, 2);
     if (!passed) {
       bill.stage = 'failed';
@@ -669,6 +729,7 @@ export function viewFor(state, seatId) {
     votes: state.votes.map((v) => ({ ...v, result: v.status === 'closed' ? v.result : null })),
     events: state.events.filter((e) => !e.private || (seatId && e.targets?.includes(seatId))),
     deals: state.deals,
+    amendments: state.amendments ?? [],
     me: me ? {
       seatId: me.id,
       name: myStudent?.name,

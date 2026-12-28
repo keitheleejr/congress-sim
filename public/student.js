@@ -109,6 +109,7 @@ function renderRest() {
   $('events').innerHTML = mine.map((e) => `<div class="card alert" style="margin-bottom:12px"><div class="muted" style="color:var(--warn);font-weight:700;text-transform:uppercase;letter-spacing:.06em">Event · cycle ${e.cycle}</div><h3 style="margin-top:4px">${esc(e.title)}</h3><p style="margin:6px 0 0">${esc(e.text ?? '')}</p></div>`).join('');
 
   renderIntro(mySeat);
+  renderAmend(mySeat);
   renderSpend();
   renderVote(mySeat);
   renderWhip(mySeat);
@@ -150,6 +151,58 @@ function renderIntro(mySeat) {
     if (bill) { const id = editing; editing = null; act({ type: 'edit-bill', billId: id, bill: data }, 'Bill revised'); }
     else act({ type: 'introduce', bill: data }, 'Bill introduced');
   });
+}
+
+// Bills this member may amend right now: committee members in markup, anyone on the floor
+// unless the rule is closed (or a structured rule's two amendment votes are used).
+function amendableBills(mySeat) {
+  return view.bills.filter((b) => {
+    if (b.cycle !== view.cycle) return false;
+    if (b.stage === 'committee') return view.phase === 'committee' && mySeat.committees.includes(b.committee);
+    if (b.stage === 'floor') {
+      if (view.phase !== 'floor' || b.rule === 'closed') return false;
+      const used = view.votes.filter((v) => v.billId === b.id && v.kind === 'amendment' && v.stage === 'floor').length;
+      return !(b.rule === 'structured' && used >= 2);
+    }
+    return false;
+  });
+}
+
+function renderAmend(mySeat) {
+  const card = $('amend-card');
+  if (!mySeat) { card.classList.add('hidden'); return; }
+  const bills = amendableBills(mySeat);
+  const mine = (view.amendments ?? []).filter((a) => a.author === mySeat.id && a.cycle === view.cycle);
+  if (!bills.length && !mine.length) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  if (inUse(card)) return;
+  const label = { pending: 'Waiting for a vote', voting: 'Being voted on', adopted: 'Adopted', rejected: 'Rejected', withdrawn: 'Withdrawn', lapsed: 'Lapsed' };
+  const first = bills[0];
+  card.innerHTML = `<h2>Offer an amendment</h2>
+    ${bills.length ? `<p class="muted">An amendment moves the bill to a new position. ${view.phase === 'committee' ? 'In markup, only committee members vote on it.' : 'The whole House votes on it.'} The instructor calls the vote.</p>
+    <form id="aform">
+      <label for="ab">Bill</label><select id="ab">${bills.map((b) => `<option value="${b.id}" data-pos="${b.position}">${esc(b.num)} ${esc(b.title)} (now ${fmtPos(b.position)}${b.rule ? `, ${b.rule} rule` : ''})</option>`).join('')}</select>
+      <label for="ap">Move it to: <span id="apv">${fmtPos(first.position)}</span></label>
+      <input id="ap" type="range" min="-1" max="1" step="0.05" value="${first.position}">
+      <label for="an">What it does <span class="muted">(optional, 140 characters)</span></label>
+      <input id="an" type="text" maxlength="140" placeholder="e.g. Exempts farm equipment from the new tariffs">
+      <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">Offer amendment</button></div>
+    </form>` : '<p class="muted">No bill you can amend right now.</p>'}
+    ${mine.length ? `<div style="margin-top:14px">${mine.map((a) => {
+      const b = view.bills.find((x) => x.id === a.billId);
+      return `<div class="between" style="border-top:1px solid var(--line-soft);padding:8px 0;font-size:14px"><span>${esc(b?.num)}: ${fmtPos(a.from)} → ${fmtPos(a.position)}<br><span class="muted">${label[a.status] ?? a.status}</span></span>
+        ${a.status === 'pending' ? `<button class="btn small" type="button" data-unamend="${a.id}">Withdraw</button>` : ''}</div>`;
+    }).join('')}</div>` : ''}`;
+  if (bills.length) {
+    const sync = () => { $('apv').textContent = fmtPos(+$('ap').value); };
+    $('ab').onchange = () => { $('ap').value = $('ab').selectedOptions[0].dataset.pos; sync(); };
+    $('ap').addEventListener('input', sync);
+    $('aform').addEventListener('submit', (e) => {
+      e.preventDefault();
+      act({ type: 'amend', billId: $('ab').value, position: +$('ap').value, note: $('an').value }, 'Amendment offered');
+    });
+  }
+  card.querySelectorAll('[data-unamend]').forEach((b) => (b.onclick = () => act({ type: 'withdraw-amendment', amendmentId: b.dataset.unamend }, 'Amendment withdrawn')));
 }
 
 function sponsorControls(bill, mySeat) {
@@ -273,7 +326,7 @@ function renderBills(mySeat) {
     ${bills.map((b) => `<tr>
       <td><div style="font-weight:600">${esc(b.num)} ${esc(b.title)}</div><div class="muted">Sponsor: ${esc(seatName(b.sponsor))} · cycle ${b.cycle}</div>${sponsorControls(b, mySeat)}${cueControls(b, mySeat)}${ruleControls(b, mySeat)}${bypassControls(b, mySeat)}</td>
       <td>${COMMITTEE_LABELS[b.committee]}</td>
-      <td><span class="pill ${b.stage}">${STAGE_LABELS[b.stage] ?? b.stage}</span>${b.rule ? `<div class="muted">${b.rule} rule</div>` : ''}</td>
+      <td><span class="pill ${b.stage}">${STAGE_LABELS[b.stage] ?? b.stage}</span>${b.rule ? `<div class="muted">${b.rule} rule</div>` : ''}${(() => { const n = (view.amendments ?? []).filter((a) => a.billId === b.id && a.status === 'pending').length; return n ? `<div class="muted">${n} amendment${n > 1 ? 's' : ''} waiting</div>` : ''; })()}</td>
       <td style="font-variant-numeric:tabular-nums">${fmtPos(b.position)}</td>
       <td class="muted">R ${cueText(b.cues?.[cueKind]?.R)}<br>D ${cueText(b.cues?.[cueKind]?.D)}</td>
     </tr>`).join('') || '<tr><td colspan="5" class="muted">No bills yet.</td></tr>'}</tbody>`;

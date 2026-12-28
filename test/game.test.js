@@ -283,3 +283,37 @@ test('rules are automatic until the Speaker controls the Rules Committee', () =>
   g = setRule(g, seatByRole(g, 'majority-leader'), 'HR2', 'closed');
   assert.equal(g.bills[1].rule, 'closed');
 });
+
+test('students offer amendments; the instructor opens votes on them', async () => {
+  const { offerAmendment, withdrawAmendment } = await import('../src/game/game.js');
+  let g = advancePhase(newGame({ roster }));
+  const chair = seatByRole(g, 'chair-agriculture');
+  const ranking = seatByRole(g, 'ranking-agriculture');
+  const outsider = seatByRole(g, 'chair-appropriations');
+  g = introduceBill(g, chair, { title: 'Farm tariffs', committee: 'agriculture', position: 0.5 });
+  g = advancePhase(g); // committee
+  assert.throws(() => offerAmendment(g, outsider, 'HR1', { position: 0.2 }), /committee members/);
+  g = offerAmendment(g, ranking, 'HR1', { position: 0.1, note: 'Protect exporters' });
+  assert.throws(() => offerAmendment(g, ranking, 'HR1', { position: 0 }), /already have an amendment/);
+  g = openVote(g, { amendmentId: 'A1' });
+  assert.equal(g.amendments[0].status, 'voting');
+  assert.equal(g.votes[0].kind, 'amendment');
+  const v = g.votes[0];
+  const yes = Object.fromEntries(v.members.filter((id) => g.seats.find((s) => s.id === id).controller === 'student').map((id) => [id, 'yes']));
+  g = closeVote(g, 'V1', yes);
+  assert.ok(['adopted', 'rejected'].includes(g.amendments[0].status));
+  if (g.amendments[0].status === 'adopted') assert.equal(g.bills[0].position, 0.1);
+  // A waiting amendment lapses when the bill leaves committee.
+  g = offerAmendment(g, chair, 'HR1', { position: 0.3 });
+  g = withdrawAmendment(g, chair, 'A2');
+  assert.equal(g.amendments[1].status, 'withdrawn');
+  g = offerAmendment(g, ranking, 'HR1', { position: 0.05 });
+  g = openVote(g, { billId: 'HR1', kind: 'committee' });
+  g = closeVote(g, 'V2', { [chair]: 'yes', [ranking]: 'yes' });
+  if (g.bills[0].stage === 'floor') assert.equal(g.amendments[2].status, 'lapsed');
+  // On the floor (open rule) anyone may offer one.
+  if (g.bills[0].stage === 'floor') {
+    g = offerAmendment(g, outsider, 'HR1', { position: 0.0 });
+    assert.equal(g.amendments.at(-1).scope, 'floor');
+  }
+});

@@ -104,6 +104,8 @@ export async function handle(req, { store, env, now = Date.now() }) {
           case 'introduce': return G.introduceBill(state, seatId, body.bill, now);
           case 'edit-bill': return G.editBill(state, seatId, body.billId, body.bill ?? {}, now);
           case 'withdraw-bill': return G.withdrawBill(state, seatId, body.billId, now);
+          case 'amend': return G.offerAmendment(state, seatId, body.billId, body, now);
+          case 'withdraw-amendment': return G.withdrawAmendment(state, seatId, body.amendmentId);
           case 'cue': return G.setCue(state, seatId, body.billId, body.cue);
           case 'rule': return G.setRule(state, seatId, body.billId, body.rule);
           case 'bypass': return G.bypassCommittee(state, seatId, body.billId);

@@ -123,9 +123,22 @@ function renderVotePanel() {
     return;
   }
   if (inUse(panel)) return;
+  const waiting = (state.amendments ?? []).filter((a) => a.status === 'pending');
+  const waitingHtml = waiting.length ? `<h3 style="margin-top:4px">Amendments waiting</h3>
+    ${waiting.map((a) => {
+      const b = state.bills.find((x) => x.id === a.billId);
+      const who = state.seats.find((x) => x.id === a.author);
+      return `<div style="border-top:1px solid var(--line-soft);padding:10px 0">
+        <div><b>${esc(b.num)}</b> ${esc(b.title)}</div>
+        <div class="muted">${esc(who ? seatLabel(who) : a.author)} · ${a.scope} · ${fmtPos(b.position)} → ${fmtPos(a.position)}</div>
+        ${a.note ? `<div style="font-size:14px;margin-top:2px">“${esc(a.note)}”</div>` : ''}
+        <div class="row" style="margin-top:6px"><button class="btn small primary" type="button" data-open-am="${a.id}">Open vote</button></div>
+      </div>`;
+    }).join('')}<hr style="border:none;border-top:1px solid var(--line);margin:12px 0">` : '';
   const kindsFor = (b) => ({ committee: ['committee', 'amendment'], floor: ['floor', 'amendment'], vetoed: ['override'] }[b.stage] ?? []);
   const options = state.bills.filter((b) => kindsFor(b).length).flatMap((b) => kindsFor(b).map((k) => `<option value="${b.id}|${k}">${esc(b.num)} ${esc(b.title)} · ${k}</option>`));
-  panel.innerHTML = `<h2>Open a vote</h2>
+  panel.innerHTML = `${waitingHtml}<h2>Open a vote</h2>
+    <p class="muted">Pick "amendment" to offer one yourself on a student's behalf.</p>
     ${options.length ? `<form id="vote-form">
       <label for="vf-pick">Bill and vote</label><select id="vf-pick">${options.join('')}</select>
       <div id="amend-fields" class="hidden">
@@ -134,6 +147,7 @@ function renderVotePanel() {
       </div>
       <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">Open the vote</button></div>
     </form>` : '<p class="muted">No bill is at a stage for a vote.</p>'}`;
+  panel.querySelectorAll('[data-open-am]').forEach((b) => (b.onclick = () => admin({ type: 'open-vote', amendmentId: b.dataset.openAm }, 'Amendment vote opened')));
   const f = $('vote-form');
   if (!f) return;
   const sync = () => $('amend-fields').classList.toggle('hidden', !$('vf-pick').value.endsWith('|amendment'));
