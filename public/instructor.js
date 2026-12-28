@@ -84,9 +84,12 @@ function render() {
   renderPosts();
   const m = state.midterm;
   $('midterm-result').innerHTML = m
-    ? `<b>Midterm (cycle ${m.cycle}):</b> R ${m.counts.R ?? 0}, D ${m.counts.D ?? 0}${m.flipped ? ` — majority flipped to ${m.counts.R > m.counts.D ? 'R' : 'D'}` : ' — no change in majority'}. ${m.results.filter((r) => !r.won).length} seats changed hands.<br>${(m.changes ?? []).map(esc).join('<br>')}`
+    ? `<b>Midterm (cycle ${m.cycle}):</b> R ${m.counts.R ?? 0}, D ${m.counts.D ?? 0}${m.flipped ? ` — majority flipped to ${m.counts.R > m.counts.D ? 'R' : 'D'}` : ' — no change in majority'}. ${m.results.filter((r) => !r.won).length} seats changed hands.<br>
+      <b>Students:</b> ${Object.values(state.students).filter((st) => st.election).map((st) => `${esc(st.name)} ${st.election.won ? 'reelected' : '<b style="color:var(--warn)">defeated</b>'} (${Math.round(st.election.odds * 100)}% odds)`).join('; ')}<br>
+      <button class="btn small" type="button" id="dl-scores" style="margin-top:8px">Final scores (CSV)</button><br>${(m.changes ?? []).map(esc).join('<br>')}`
     : '';
 
+  if ($('dl-scores')) $('dl-scores').onclick = () => download('scores', 'congress-sim-final-scores.csv');
   $('log').innerHTML = [...state.log].reverse().slice(0, 60).map((l) => `<div>Cycle ${l.cycle}: ${esc(l.text)}</div>`).join('');
 }
 
@@ -293,12 +296,13 @@ function renderRoster() {
   const openSeats = state.seats.filter((s) => s.roleOrder !== null && s.roleOrder !== undefined && !s.studentId).sort((a, b) => a.roleOrder - b.roleOrder);
   const rows = students.map((st) => {
     const s = state.seats.find((x) => x.id === st.seatId);
-    const sc = state.scores[st.seatId] ?? { policy: 0, influence: 0 };
+    const ss = state.studentScores?.[st.id];
+    const sc = ss ? ss.goals : { reelection: 0, policy: 0, influence: 0 };
     return `<tr>
-      <td style="min-width:150px"><b>${esc(st.name)}</b><div class="muted">${s ? `${esc(s.districtName)} · lean ${s.lean > 0 ? 'R+' + s.lean : 'D+' + -s.lean}` : `Lost seat · ${esc(st.newRole ?? '')}`}</div></td>
+      <td style="min-width:150px"><b>${esc(st.name)}</b><div class="muted">${s ? `${esc(s.districtName)} · lean ${s.lean > 0 ? 'R+' + s.lean : 'D+' + -s.lean}` : `Lost ${esc(st.election?.districtName ?? 'their seat')} at the midterm`}</div></td>
       <td style="font-family:ui-monospace,monospace;font-size:15px">${esc(st.joinCode)}</td>
       <td>${s ? `<span class="party-${s.party}">${s.party}</span> · ${esc(roleLabel(s.role))}${s.committees.length ? `<div class="muted">${s.committees.map((c) => COMMITTEE_LABELS[c]).join(', ')}</div>` : ''}` : '—'}</td>
-      <td>${s ? s.approval : '—'} / ${sc.policy} / ${sc.influence}<div class="muted">${st.weights ? `${st.weights.reelection}-${st.weights.policy}-${st.weights.influence}` : 'weights not set'}</div></td>
+      <td>${sc.reelection} / ${sc.policy} / ${sc.influence} · <b>${ss?.total ?? 0}</b><div class="muted">${st.weights ? `${st.weights.reelection}-${st.weights.policy}-${st.weights.influence}` : 'weights not set'}${st.election ? ` · ${st.election.won ? 'reelected' : 'defeated'}` : ''}</div></td>
       <td>${state.capital[st.seatId] ?? '—'}</td>
       <td style="min-width:330px"><div class="row" style="flex-wrap:nowrap">
         ${s ? `<button class="btn small ${s.controller === 'autopilot' ? 'on' : ''}" data-auto="${s.id}" data-on="${s.controller !== 'autopilot'}" type="button">${s.controller === 'autopilot' ? 'Autopilot on' : 'Autopilot'}</button>` : ''}
@@ -306,7 +310,7 @@ function renderRoster() {
         <button class="btn small danger" data-remove="${st.id}" data-name="${esc(st.name)}" type="button">Remove</button>
       </div></td></tr>`;
   });
-  t.innerHTML = `<thead><tr><th>Student</th><th>Join code</th><th>Role</th><th>Approval / policy / influence</th><th>Capital</th><th></th></tr></thead><tbody>${rows.join('')}</tbody>`;
+  t.innerHTML = `<thead><tr><th>Student</th><th>Join code</th><th>Role</th><th>Reelection / policy / influence · total</th><th>Capital</th><th></th></tr></thead><tbody>${rows.join('')}</tbody>`;
   t.querySelectorAll('[data-auto]').forEach((b) => (b.onclick = () => admin({ type: 'autopilot', seatId: b.dataset.auto, on: b.dataset.on === 'true' }, 'Updated')));
   t.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = () => {
     if (confirm(`Remove ${b.dataset.name}? Their seat goes to a bot.`)) admin({ type: 'remove-student', studentId: b.dataset.remove }, 'Student removed');
@@ -432,6 +436,7 @@ $('midterm').onclick = () => {
   if (confirm('Hold the midterm now? Seats may change hands, and defeated students lose their seats.')) admin({ type: 'midterm', swingToMajority: +$('swing').value }, 'Midterm held');
 };
 $('export').onclick = () => download('export', `congress-sim-roll-calls-cycle${state.cycle}.csv`);
+$('scores-csv').onclick = () => download('scores', `congress-sim-scores-cycle${state.cycle}.csv`);
 $('backup').onclick = () => download('backup', `congress-sim-backup-cycle${state.cycle}.json`);
 $('restore').onchange = async (e) => {
   const file = e.target.files[0];

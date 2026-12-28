@@ -57,9 +57,14 @@ export async function handle(req, { store, env, now = Date.now() }) {
     if (req.method === 'GET' && path === 'state') {
       const { value } = await loadGame(store);
       const code = req.headers.get('x-join-code');
-      const seatId = code ? studentSeat(value, code).seatId : null;
+      const who = code ? studentSeat(value, code) : null;
+      const seatId = who?.seatId ?? null;
       const view = G.viewFor(value, seatId);
       if (seatId) view.me.scoreDetail = G.scoreFor(value, seatId);
+      if (who && !seatId) {
+        // A student who lost their seat at the midterm: show the result and the locked score.
+        view.former = { name: who.student.name, election: who.student.election ?? null, scoreDetail: G.scoreForStudent(value, who.student.id) };
+      }
       const open = value.votes.find((v) => v.status === 'open');
       if (open) {
         const keys = await store.list(`ballots/${open.id}/`);
@@ -129,7 +134,7 @@ export async function handle(req, { store, env, now = Date.now() }) {
       }
       if (req.method === 'GET' && sub === 'state') {
         const { value } = await loadGame(store);
-        return json({ ...value, bills: value.bills.map((b) => ({ ...b, effectiveCues: G.effectiveCues(value, b) })), reforms: Object.fromEntries(Object.entries(REFORMS).map(([k, r]) => [k, r.label])) });
+        return json({ ...value, studentScores: Object.fromEntries(Object.keys(value.students).map((id) => [id, G.scoreForStudent(value, id)])), bills: value.bills.map((b) => ({ ...b, effectiveCues: G.effectiveCues(value, b) })), reforms: Object.fromEntries(Object.entries(REFORMS).map(([k, r]) => [k, r.label])) });
       }
       if (req.method === 'GET' && sub === 'deck') {
         const { value } = await loadGame(store);
@@ -138,6 +143,10 @@ export async function handle(req, { store, env, now = Date.now() }) {
       if (req.method === 'GET' && sub === 'whip') {
         const { value } = await loadGame(store);
         return json(G.whipCount(value, url.searchParams.get('bill')));
+      }
+      if (req.method === 'GET' && sub === 'scores') {
+        const { value } = await loadGame(store);
+        return new Response(G.finalScoresCsv(value), { headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="congress-sim-final-scores.csv"' } });
       }
       if (req.method === 'GET' && sub === 'backup') {
         const { value } = await loadGame(store);

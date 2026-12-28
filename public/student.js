@@ -56,8 +56,13 @@ function render() {
   $('who').textContent = me ? `${me.name} · ${roleLabel(mySeat?.role)}` : '';
 
   // Seat
-  if (!me) {
-    $('seat-card').innerHTML = '<h2>You lost your seat</h2><p class="muted">You are still in the game. Your instructor will tell you your new role (lobbyist or leadership staff).</p>';
+  if (!me && view.former) {
+    const f = view.former, e = f.election, sd = f.scoreDetail;
+    $('seat-card').innerHTML = `<h2>You lost your seat</h2>
+      <p style="margin:8px 0 0">${e ? `Voters in ${esc(e.districtName)} turned you out at the midterm. Your approval on election day was ${e.approvalOnElectionDay}; your odds were about ${Math.round(e.odds * 100)}%.` : 'You no longer hold a seat.'}</p>
+      <div class="stat-grid"><div class="stat"><div class="k">Reelection</div><div class="v">${sd.goals.reelection}</div></div><div class="stat"><div class="k">Policy</div><div class="v">${sd.goals.policy}</div></div><div class="stat"><div class="k">Influence</div><div class="v">${sd.goals.influence}</div></div></div>
+      <p style="margin:12px 0 0"><b>Final score: ${sd.total} of 1,000</b> <span class="muted">(reelection is election-day approval minus 15)</span></p>`;
+    $('who').textContent = `${f.name} · former member`;
   }
   if (mySeat) {
     $('seat-card').innerHTML = `
@@ -69,6 +74,7 @@ function render() {
         <div class="stat"><div class="k">Loyalty</div><div class="v">${me.loyalty.toFixed(2)}</div></div>
         <div class="stat"><div class="k">Capital</div><div class="v">${me.capital}</div></div>
       </div>
+      ${me.scoreDetail?.election?.won ? `<p class="delta-up" style="margin:10px 0 0">Reelected at the midterm (${Math.round(me.scoreDetail.election.odds * 100)}% odds). +15 to your reelection score.</p>` : ''}
       <div style="margin-top:14px"><div class="between" style="font-size:13px"><b>District approval</b><span>${mySeat.approval} / 100</span></div>
       <div class="bar"><div style="width:${mySeat.approval}%"></div></div></div>`;
   }

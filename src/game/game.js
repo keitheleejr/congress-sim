@@ -972,8 +972,16 @@ export function pressureOn(state, bill) {
   return out;
 }
 
+export const ELECTION_BONUS = 15; // reelection score +15 for a win, approval - 15 for a loss
+
 export function holdMidterm(state0, { swingToMajority = -2 } = {}, now = 0) {
   const state = clone(state0);
+  if (state.midterm) throw new GameError('The midterm has already been held');
+  // Election-day snapshot of every student, before any seat changes hands.
+  const before = Object.fromEntries(Object.values(state.students).filter((st) => st.seatId).map((st) => {
+    const seat = state.seats.find((s) => s.id === st.seatId);
+    return [st.id, { seatId: seat.id, districtName: seat.districtName, party: seat.party, role: seat.role, approval: seat.approval, scores: { ...state.scores[seat.id] } }];
+  }));
   const { chamber, results, counts } = runMidterm(
     { seats: state.seats, majorityParty: state.majorityParty },
     { swingToMajority, seed: state.seed + state.cycle },
@@ -982,11 +990,17 @@ export function holdMidterm(state0, { swingToMajority = -2 } = {}, now = 0) {
   state.seats = chamber.seats;
   state.majorityParty = chamber.majorityParty;
   state.minorityParty = chamber.minorityParty;
-  // Defeated students stay in the game without a seat.
-  for (const r of results.filter((x) => !x.won && x.controller !== 'bot')) {
-    const seat = state.seats.find((s) => s.id === r.seat);
-    const st = state.students[seat.formerStudentId];
-    if (st) { st.seatId = null; st.newRole = 'lobbyist'; st.lostSeat = r.seat; }
+  // Record each student's result. Winners keep their seat; losers keep a locked final score.
+  for (const [stId, b] of Object.entries(before)) {
+    const st = state.students[stId];
+    const r = results.find((x) => x.seat === b.seatId);
+    st.election = { won: r.won, odds: r.p, districtName: b.districtName, party: b.party, role: b.role, approvalOnElectionDay: b.approval, cycle: state.cycle };
+    if (!r.won) {
+      st.seatId = null;
+      st.lostSeat = b.seatId;
+      st.newRole = 'former member';
+      st.final = { approval: b.approval, scores: b.scores };
+    }
   }
   const changes = organizeHouse(state, oldMajority);
   state.midterm = { cycle: state.cycle, results, counts, swingToMajority, flipped: oldMajority !== state.majorityParty, changes };
@@ -1184,9 +1198,45 @@ export function whipCount(state, billId) {
 export function scoreFor(state, seatId) {
   const seat = seatOf(state, seatId);
   const st = seat.studentId ? state.students[seat.studentId] : null;
-  const w = st?.weights ?? { reelection: 4, policy: 3, influence: 3 };
+  if (st) return scoreForStudent(state, st.id);
+  const w = { reelection: 4, policy: 3, influence: 3 };
   const g = { reelection: seat.approval, policy: state.scores[seatId].policy, influence: state.scores[seatId].influence };
   return { goals: g, weights: w, total: Math.round(g.reelection * w.reelection + g.policy * w.policy + g.influence * w.influence) };
+}
+
+// A student's score, seated or not. After the midterm, a win adds ELECTION_BONUS to the
+// reelection goal; a loss sets it to election-day approval minus ELECTION_BONUS.
+export function scoreForStudent(state, studentId) {
+  const st = state.students[studentId];
+  if (!st) throw new GameError('No such student', 404);
+  const w = st.weights ?? { reelection: 4, policy: 3, influence: 3 };
+  let g;
+  if (st.seatId) {
+    const seat = seatOf(state, st.seatId);
+    const bonus = st.election?.won ? ELECTION_BONUS : 0;
+    g = { reelection: clamp(seat.approval + bonus, 0, 100), policy: state.scores[seat.id].policy, influence: state.scores[seat.id].influence };
+  } else if (st.final) {
+    g = { reelection: clamp(st.final.approval - ELECTION_BONUS, 0, 100), policy: st.final.scores.policy, influence: st.final.scores.influence };
+  } else {
+    g = { reelection: 0, policy: 0, influence: 0 };
+  }
+  return { goals: g, weights: w, total: Math.round(g.reelection * w.reelection + g.policy * w.policy + g.influence * w.influence), election: st.election ?? null };
+}
+
+export function finalScoresCsv(state) {
+  const rows = [['name', 'party', 'role', 'district', 'weights', 'reelection', 'policy', 'influence', 'total', 'election']];
+  for (const st of Object.values(state.students)) {
+    const sc = scoreForStudent(state, st.id);
+    const seat = st.seatId ? state.seats.find((s) => s.id === st.seatId) : null;
+    const e = st.election;
+    rows.push([
+      `"${st.name.replace(/"/g, '""')}"`, seat?.party ?? e?.party ?? '', seat?.role ?? e?.role ?? '', seat?.districtName ?? e?.districtName ?? '',
+      st.weights ? `${st.weights.reelection}-${st.weights.policy}-${st.weights.influence}` : 'not set',
+      sc.goals.reelection, sc.goals.policy, sc.goals.influence, sc.total,
+      e ? (e.won ? 'won' : 'lost') : 'not held',
+    ]);
+  }
+  return rows.map((r) => r.join(',')).join('\n');
 }
 
 // Roll-call matrix: one row per seat, one column per closed floor/override vote.

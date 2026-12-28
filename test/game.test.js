@@ -137,15 +137,26 @@ test('reforms change rules, the index, and unlock bypass', () => {
   assert.equal(g.bills[0].stage, 'floor');
 });
 
-test('midterm keeps defeated students in the game', () => {
+test('the midterm scores reelection: +15 for a win, election-day approval -15 for a loss', async () => {
+  const { scoreForStudent, finalScoresCsv } = await import('../src/game/game.js');
   let g = newGame({ roster });
-  // Drive a frontliner's approval down so they likely lose.
   const front = seatByRole(g, 'frontliner');
+  const frontStudent = g.seats.find((s) => s.id === front).studentId;
   g = releaseEvent(g, { title: 'Scandal', targets: [front], approval: -40 });
+  const pre = Object.fromEntries(Object.values(g.students).map((st) => [st.id, g.seats.find((s) => s.id === st.seatId).approval]));
   g = holdMidterm(g, { swingToMajority: -3 });
   assert.equal(g.seats.length, 100);
-  const lost = Object.values(g.students).filter((s) => s.lostSeat);
-  for (const s of lost) assert.equal(s.newRole, 'lobbyist');
+  assert.throws(() => holdMidterm(g), /already been held/);
+  for (const st of Object.values(g.students)) {
+    assert.ok(st.election, 'every student has a result');
+    const sc = scoreForStudent(g, st.id);
+    if (st.election.won) assert.equal(sc.goals.reelection, Math.min(100, pre[st.id] + 15));
+    else { assert.equal(st.seatId, null); assert.equal(sc.goals.reelection, Math.max(0, pre[st.id] - 15)); }
+  }
+  assert.ok(g.students[frontStudent].election);
+  const csv = finalScoresCsv(g).split('\n');
+  assert.equal(csv.length, 15);
+  assert.ok(/,(won|lost)$/.test(csv[1]));
 });
 
 test('views hide join codes', () => {
