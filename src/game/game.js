@@ -886,10 +886,9 @@ export function assignRole(state0, seatId, role, now = 0) {
 // What a student (or the public chamber screen, seatId = null) may see.
 export function viewFor(state, seatId) {
   const seats = state.seats.map((s) => {
-    // Every member's ideology score and price (capital per step) are public from day one.
-    // Loyalty and vulnerability stay private; only the instructor sees the projected count. Ideology and loyalty show from cycle 2.
-    const pub = { id: s.id, districtName: s.districtName, lean: s.lean, party: s.party, role: s.role, controller: s.controller, committees: s.committees, approval: s.approval, price: s.price, ideology: s.ideology };
-    if (s.id === seatId) Object.assign(pub, { loyalty: s.loyalty, vulnerability: s.vulnerability });
+    // Every member's ideology, loyalty, vulnerability and price (capital per step) are public.
+    // Only the instructor sees the projected count (the whip count).
+    const pub = { id: s.id, districtName: s.districtName, lean: s.lean, party: s.party, role: s.role, controller: s.controller, committees: s.committees, approval: s.approval, price: s.price, ideology: s.ideology, loyalty: s.loyalty, vulnerability: s.vulnerability };
     const st = s.studentId ? state.students[s.studentId] : null;
     if (st) pub.studentName = st.name;
     return pub;
