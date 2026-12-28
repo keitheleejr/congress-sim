@@ -164,3 +164,32 @@ test('score and roll-call export', () => {
   assert.equal(lines.length, 101);
   assert.ok(lines[0].includes('V2_HR1_floor'));
 });
+
+test('whip count projects the floor and prices persuadable members', async () => {
+  const { whipCount, canWhip } = await import('../src/game/game.js');
+  let g = advancePhase(newGame({ roster }));
+  const speaker = seatByRole(g, 'speaker');
+  g = introduceBill(g, speaker, { title: 'Close call', committee: 'agriculture', position: 0.35 });
+  const w = whipCount(g, 'HR1');
+  assert.equal(w.scope, 'committee');
+  assert.equal(w.yes + w.no + w.students, w.members.length);
+  assert.ok(canWhip(g, speaker, g.bills[0]));
+  assert.ok(!canWhip(g, seatByRole(g, 'frontliner'), g.bills[0]));
+  // Buying the cheapest persuadable no should turn it into a projected yes.
+  g.bills[0].stage = 'floor';
+  const before = whipCount(g, 'HR1');
+  const target = before.members.filter((m) => m.vote === 'no' && m.steps > 0 && m.steps <= 5).sort((a, b) => a.cost - b.cost)[0];
+  assert.ok(target, 'someone is gettable');
+  g.capital[speaker] = 999;
+  g = spendCapital(g, speaker, { billId: 'HR1', targetSeat: target.id, steps: target.steps });
+  const after = whipCount(g, 'HR1');
+  assert.equal(after.members.find((m) => m.id === target.id).vote, 'yes');
+  assert.equal(after.yes, before.yes + 1);
+});
+
+test('prices are public from cycle 1; ideology is not', () => {
+  const g = newGame({ roster });
+  const bot = viewFor(g, null).seats.find((s) => s.controller === 'bot');
+  assert.ok(bot.price > 0);
+  assert.equal(bot.ideology, undefined);
+});

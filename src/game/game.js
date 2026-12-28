@@ -5,7 +5,7 @@
 import {
   generateChamber, tallyVote, committeeVote, floorPasses, overridePasses, senateCheck, presidentCheck,
   approvalChange, applyReform, centralizationIndex, runMidterm, mulberry32, clamp, REFORMS,
-  CAPITAL_PER_CYCLE, COMMITTEES, DEFAULT_SETTINGS, MAX_STUDENTS,
+  CAPITAL_PER_CYCLE, COMMITTEES, DEFAULT_SETTINGS, MAX_STUDENTS, whipProjection,
 } from '../engine/engine.js';
 
 export class GameError extends Error {
@@ -492,7 +492,8 @@ export function holdMidterm(state0, { swingToMajority = -2 } = {}, now = 0) {
 export function viewFor(state, seatId) {
   const showBotParams = state.cycle > 1;
   const seats = state.seats.map((s) => {
-    const pub = { id: s.id, districtName: s.districtName, lean: s.lean, party: s.party, role: s.role, controller: s.controller, committees: s.committees, approval: s.approval };
+    // Price is public from day one: whips need it. Ideology and loyalty show from cycle 2.
+    const pub = { id: s.id, districtName: s.districtName, lean: s.lean, party: s.party, role: s.role, controller: s.controller, committees: s.committees, approval: s.approval, price: s.price };
     if (showBotParams || s.id === seatId) Object.assign(pub, { ideology: s.ideology, loyalty: s.loyalty, vulnerability: s.vulnerability, price: s.price });
     const st = s.studentId ? state.students[s.studentId] : null;
     if (st) pub.studentName = st.name;
@@ -527,6 +528,42 @@ export function viewFor(state, seatId) {
       vulnerability: me.vulnerability,
       favors: Object.fromEntries(Object.entries(state.favors).map(([b, f]) => [b, f])),
     } : null,
+  };
+}
+
+// ---------- Whip count ----------
+
+export const WHIP_ROLES = ['speaker', 'majority-leader', 'majority-whip', 'minority-leader', 'minority-whip'];
+
+export function canWhip(state, seatId, bill) {
+  const seat = seatOf(state, seatId);
+  return WHIP_ROLES.includes(seat.role) || seat.role === `chair-${bill.committee}` || seat.role === `ranking-${bill.committee}`;
+}
+
+// Projected floor (or committee, while the bill is in committee) count for one bill.
+// Students are listed as uncounted: only they know how they will vote.
+export function whipCount(state, billId) {
+  const bill = billOf(state, billId);
+  const inCommittee = bill.stage === 'committee';
+  const ctx = ctxFor(state, { favors: state.favors[billId] ?? {}, ...(inCommittee ? { rules: { ...state.rules, cueSource: 'chair' } } : {}) });
+  const pool = inCommittee ? state.seats.filter((s) => s.committees.includes(bill.committee)) : state.seats;
+  const members = pool.map((seat) => {
+    const base = { id: seat.id, districtName: seat.districtName, party: seat.party, lean: seat.lean, price: seat.price };
+    if (seat.controller === 'student') {
+      const st = state.students[seat.studentId];
+      return { ...base, student: true, name: st?.name, role: seat.role, vote: 'student' };
+    }
+    const p = whipProjection(seat, bill, ctx);
+    return { ...base, student: false, vote: p.vote, firm: p.firm, margin: p.margin, steps: p.steps, cost: p.cost, favors: (state.favors[billId] ?? {})[seat.id] ?? 0 };
+  });
+  const count = (v) => members.filter((m) => m.vote === v).length;
+  const need = inCommittee ? Math.floor(pool.length / 2) + 1 : state.settings.passThreshold;
+  return {
+    billId, stage: bill.stage, scope: inCommittee ? 'committee' : 'floor', need,
+    yes: count('yes'), no: count('no'), students: count('student'),
+    leanYes: members.filter((m) => m.vote === 'yes' && !m.firm).length,
+    gettable: members.filter((m) => m.vote === 'no' && m.steps <= 5).length,
+    members,
   };
 }
 

@@ -68,6 +68,16 @@ export async function handle(req, { store, env, now = Date.now() }) {
       return json(view);
     }
 
+    if (req.method === 'GET' && path === 'whip') {
+      const { value } = await loadGame(store);
+      const { seatId } = studentSeat(value, req.headers.get('x-join-code'));
+      const billId = url.searchParams.get('bill');
+      const bill = value.bills.find((b) => b.id === billId);
+      if (!bill) throw new G.GameError('No such bill', 404);
+      if (!seatId || !G.canWhip(value, seatId, bill)) throw new G.GameError('Only party leaders, whips, and the bill\'s chair and ranking member see the whip count', 403);
+      return json(G.whipCount(value, billId));
+    }
+
     if (req.method === 'POST' && path === 'join') {
       const { code } = await req.json();
       const { value } = await loadGame(store);
@@ -122,6 +132,10 @@ export async function handle(req, { store, env, now = Date.now() }) {
       if (req.method === 'GET' && sub === 'state') {
         const { value } = await loadGame(store);
         return json({ ...value, reforms: Object.fromEntries(Object.entries(REFORMS).map(([k, r]) => [k, r.label])) });
+      }
+      if (req.method === 'GET' && sub === 'whip') {
+        const { value } = await loadGame(store);
+        return json(G.whipCount(value, url.searchParams.get('bill')));
       }
       if (req.method === 'GET' && sub === 'backup') {
         const { value } = await loadGame(store);

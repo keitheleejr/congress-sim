@@ -110,6 +110,7 @@ function renderRest() {
   renderIntro(mySeat);
   renderSpend();
   renderVote(mySeat);
+  renderWhip(mySeat);
   renderScale(me);
   renderBills(mySeat);
   renderResults();
@@ -145,10 +146,10 @@ function renderSpend() {
   if (inUse(card)) return;
   const bots = view.seats.filter((s) => s.controller !== 'student' && s.id !== view.me.seatId)
     .sort((a, b) => (a.ideology ?? a.lean / 40) - (b.ideology ?? b.lean / 40));
-  card.innerHTML = `<h2>Spend capital</h2><p class="muted">Lean on a member before a vote. Each step costs that member's price.${view.cycle === 1 ? ' Prices and positions show from cycle 2.' : ''}</p>
+  card.innerHTML = `<h2>Spend capital</h2><p class="muted">Lean on a member before a vote. Each step costs that member's price.${view.cycle === 1 ? ' Members\' positions show from cycle 2.' : ''}</p>
     <form id="sform">
       <label for="sb">Bill</label><select id="sb">${live.map((b) => `<option value="${b.id}">${esc(b.num)} ${esc(b.title)}</option>`).join('')}</select>
-      <label for="st">Member</label><select id="st">${bots.map((s) => `<option value="${s.id}">${esc(s.districtName)} (${s.party})${s.price ? ` · price ${s.price} · ${fmtPos(s.ideology)}` : ''}</option>`).join('')}</select>
+      <label for="st">Member</label><select id="st">${bots.map((s) => `<option value="${s.id}">${esc(s.districtName)} (${s.party}) · price ${s.price}${s.ideology !== undefined ? ` · ${fmtPos(s.ideology)}` : ''}</option>`).join('')}</select>
       <label for="sn">Steps</label><input id="sn" type="number" min="1" max="5" value="1">
       <div class="row" style="margin-top:12px"><button class="btn" type="submit">Spend</button></div>
     </form>`;
@@ -177,6 +178,38 @@ function renderVote(mySeat) {
       : '<p class="muted">This is a committee vote; you are not on the committee.</p>'}`;
   card.querySelectorAll('[data-choice]').forEach((b) => b.addEventListener('click', () =>
     act({ type: 'ballot', voteId: open.id, choice: b.dataset.choice }, `Voted ${b.dataset.choice}`)));
+}
+
+const WHIP_ROLES = ['speaker', 'majority-leader', 'majority-whip', 'minority-leader', 'minority-whip'];
+let whipBill = null;
+
+async function renderWhip(mySeat) {
+  const card = $('whip-card');
+  const r = mySeat?.role ?? '';
+  const bills = view.bills.filter((b) => b.cycle === view.cycle && ['committee', 'reported', 'floor'].includes(b.stage)
+    && (WHIP_ROLES.includes(r) || r === `chair-${b.committee}` || r === `ranking-${b.committee}`));
+  if (!bills.length) { card.classList.add('hidden'); return; }
+  if (inUse(card)) return;
+  if (!bills.some((b) => b.id === whipBill)) whipBill = bills[0].id;
+  let w;
+  try { w = await api(`whip?bill=${whipBill}`, { code }); } catch (err) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  const gettable = w.members.filter((m) => m.vote === 'no' && m.steps > 0 && m.steps <= 5).sort((a, b) => a.cost - b.cost).slice(0, 12);
+  const soft = w.members.filter((m) => m.vote === 'yes' && !m.firm && !m.student);
+  const studs = w.members.filter((m) => m.student);
+  const short = w.need - w.yes;
+  card.innerHTML = `<div class="between"><h2>Whip count</h2>
+      <select id="whip-pick" aria-label="Bill to whip" style="width:auto;min-width:260px">${bills.map((b) => `<option value="${b.id}" ${b.id === whipBill ? 'selected' : ''}>${esc(b.num)} ${esc(b.title)}</option>`).join('')}</select></div>
+    <p style="margin:10px 0 0"><b>${w.scope === 'committee' ? 'Committee' : 'Floor'} projection:</b> ${w.yes} yes · ${w.no} no · ${w.students} ${w.students === 1 ? "student" : "students"} uncounted · need ${w.need}</p>
+    <p class="muted" style="margin:4px 0 0">${short > 0 ? `Short ${short} without students.` : short === 0 ? 'Exactly enough without students.' : `${-short} to spare without students.`} ${soft.length} of the yes votes are soft. Projections leave out last-minute wobble and can miss by a few votes. You have ${view.me.capital} capital.</p>
+    <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Gettable no votes</th><th>Party</th><th>Steps</th><th>Cost</th><th></th></tr></thead><tbody>
+      ${gettable.map((m) => `<tr><td>${esc(m.districtName)} <span class="muted">lean ${m.lean > 0 ? 'R+' + m.lean : 'D+' + -m.lean}</span>${m.favors ? ` <span class="muted">· ${m.favors} bought</span>` : ''}</td><td class="party-${m.party}">${m.party}</td><td>${m.steps}</td><td>${m.cost}</td>
+        <td><button class="btn small" type="button" data-buy="${m.id}" data-steps="${m.steps}" ${m.cost > view.me.capital ? 'disabled' : ''}>Buy</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No one is within reach for 5 steps or fewer.</td></tr>'}
+    </tbody></table></div>
+    ${studs.length ? `<p class="muted" style="margin:10px 0 0"><b>Students to whip in person:</b> ${studs.map((m) => `${esc(m.name)} (${m.party})`).join(', ')}</p>` : ''}`;
+  $('whip-pick').onchange = (e) => { whipBill = e.target.value; e.target.blur(); renderWhip(mySeat); };
+  card.querySelectorAll('[data-buy]').forEach((b) => (b.onclick = () =>
+    act({ type: 'spend', billId: whipBill, targetSeat: b.dataset.buy, steps: +b.dataset.steps }, 'Vote bought')));
 }
 
 function renderScale(me) {

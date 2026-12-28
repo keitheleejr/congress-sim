@@ -252,6 +252,18 @@ export function botVote(seat, bill, ctx) {
   return uYes > uNo ? 'yes' : 'no';
 }
 
+// Whip projection for one member: the lean without the random shock (so it can miss by a
+// few votes on the night), and how many favor steps it would take to bring a no to yes.
+export function whipProjection(seat, bill, ctx) {
+  const s = { ...DEFAULT_SETTINGS, ...ctx.settings };
+  const { uYes, uNo, terms } = voteUtility(seat, bill, { ...ctx, settings: { ...s, shock: 0 } });
+  const margin = uYes - uNo;
+  const vote = margin > 0 ? 'yes' : 'no';
+  const firm = Math.abs(margin) > 0.25;
+  const steps = vote === 'no' ? Math.ceil((-margin + 0.01) / s.favorUnit) : 0;
+  return { vote, margin: Math.round(margin * 100) / 100, firm, steps, cost: steps * seat.price, terms };
+}
+
 // ballots: { [seatId]: 'yes' | 'no' | 'present' } from students. Students who have not
 // voted when the vote closes are counted as not voting, unless their seat is on autopilot.
 export function tallyVote(seats, bill, ctx, ballots = {}, { members } = {}) {
