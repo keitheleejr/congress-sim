@@ -22,6 +22,7 @@ $('join-form').addEventListener('submit', (e) => {
 $('signout').addEventListener('click', () => { localStorage.removeItem('cs-code'); location.reload(); });
 $('out-close').addEventListener('click', () => $('outcomes').close());
 $('mood-dlg-close').addEventListener('click', () => $('mood-dlg').close());
+$('lean-cancel').addEventListener('click', () => $('lean-dlg').close());
 $('open-outcomes').addEventListener('click', () => { if (view?.me?.outcomes) { fillOutcomes(view.me.outcomes); $('outcomes').showModal(); } });
 
 async function act(body, okMsg) {
@@ -113,14 +114,10 @@ function renderRest() {
       <p style="margin:12px 0 0;font-size:13px"><b>Weighted total:</b> ${sd.total} of 1,000</p>`;
   }
 
-  // Events that hit me, newest first
-  const mine = view.events.filter((e) => !e.targets?.length || e.targets.includes(me?.seatId)).slice(-3).reverse();
-  $('events').innerHTML = mine.map((e) => `<div class="card alert" style="margin-bottom:12px"><div class="muted" style="color:var(--warn);font-weight:700;text-transform:uppercase;letter-spacing:.06em">Event · cycle ${e.cycle}</div><h3 style="margin-top:4px">${esc(e.title)}</h3><p style="margin:6px 0 0">${esc(e.text ?? '')}</p>${e.private ? '<p class="muted" style="margin:6px 0 0">Only you and your faction see this.</p>' : ''}${e.targets?.includes(me?.seatId) && (e.approval || e.capital) ? `<p class="muted" style="margin:6px 0 0">Your district: ${e.approval ? `approval ${e.approval > 0 ? '+' : ''}${e.approval}` : ''}${e.approval && e.capital ? ' · ' : ''}${e.capital ? `capital ${e.capital > 0 ? '+' : ''}${e.capital}` : ''}</p>` : ''}</div>`).join('');
 
   renderIntro(mySeat);
   renderAmend(mySeat);
   renderSpeech(mySeat);
-  renderSpend();
   renderVote(mySeat);
   renderFunding();
   renderOutcomes();
@@ -281,26 +278,35 @@ function sponsorControls(bill, mySeat) {
   return `<div class="row" style="margin-top:6px"><button class="btn small" data-edit="${bill.id}" type="button">Revise</button><button class="btn small danger" data-withdraw="${bill.id}" type="button">Withdraw</button></div>`;
 }
 
-function renderSpend() {
-  const card = $('spend-card');
+// "Lean on" opens a pop-up to spend capital on one member for one bill.
+function openLean(seatId) {
+  const s = view.seats.find((x) => x.id === seatId);
   const live = view.bills.filter((b) => b.cycle === view.cycle && ['committee', 'reported', 'floor'].includes(b.stage));
-  if (!view.me || !live.length) { card.classList.add('hidden'); return; }
-  card.classList.remove('hidden');
-  if (inUse(card)) return;
-  const bots = view.seats.filter((s) => s.controller !== 'student' && s.id !== view.me.seatId)
-    .sort((a, b) => (a.ideology ?? a.lean / 40) - (b.ideology ?? b.lean / 40));
-  card.innerHTML = `<h2>Spend capital</h2><p class="muted">Lean on a member before a vote. Each step pulls them toward yes on that bill and costs their price. You won't know for sure whether it was enough until the vote; ask the whip.</p>
-    <form id="sform">
-      <label for="sb">Bill</label><select id="sb">${live.map((b) => `<option value="${b.id}">${esc(b.num)} ${esc(b.title)}</option>`).join('')}</select>
-      <label for="st">Member</label><select id="st">${bots.map((s) => `<option value="${s.id}" ${s.id === spendTarget ? 'selected' : ''}>${esc(s.districtName)} (${s.party}) · ideology ${fmtPos(s.ideology)} · ${s.price} per step</option>`).join('')}</select>
-      <label for="sn">Steps</label><input id="sn" type="number" min="1" max="5" value="1">
-      <div class="row" style="margin-top:12px"><button class="btn" type="submit">Spend</button></div>
-    </form>`;
-  const f = $('sform');
-  f.addEventListener('submit', (e) => {
+  if (!s || !view.me || !live.length) return;
+  const cap = view.me.capital ?? 0;
+  const maxSteps = Math.max(1, Math.min(5, Math.floor(cap / s.price) || 1));
+  $('lean-body').innerHTML = `<h2 id="lean-title" style="font-size:21px">Lean on ${esc(s.districtName)} <span class="party-${s.party}">(${s.party})</span></h2>
+    <p class="muted" style="margin:6px 0 0">Ideology ${fmtPos(s.ideology)} · loyalty ${s.loyalty?.toFixed?.(2) ?? '–'} · vulnerability ${s.vulnerability?.toFixed?.(2) ?? '–'} · ${s.price} capital per step</p>
+    <p style="margin:12px 0 0;font-size:14px">Each step pulls this member toward yes on the bill you pick. You won't know for sure it was enough until the vote; ask the whip.</p>
+    <label for="lean-bill">Bill</label><select id="lean-bill">${live.map((b) => `<option value="${b.id}">${esc(b.num)} ${esc(b.title)} (${fmtPos(b.position)})</option>`).join('')}</select>
+    <label for="lean-steps">Steps</label><input id="lean-steps" type="number" min="1" max="5" value="1">
+    <p style="margin:10px 0 0" id="lean-cost"></p>`;
+  const cost = () => {
+    const n = Math.max(1, Math.min(5, +$('lean-steps').value || 1));
+    const total = n * s.price;
+    $('lean-cost').innerHTML = `Cost: <b>${total}</b> of your <b>${cap}</b> capital${total > cap ? ' <span class="delta-down">— not enough</span>' : ''}`;
+    $('lean-go').disabled = total > cap;
+  };
+  $('lean-steps').oninput = cost;
+  cost();
+  $('lean-form').onsubmit = (e) => {
     e.preventDefault();
-    act({ type: 'spend', billId: $('sb').value, targetSeat: $('st').value, steps: +$('sn').value }, 'Capital spent');
-  });
+    const steps = Math.max(1, Math.min(5, +$('lean-steps').value || 1));
+    $('lean-dlg').close();
+    act({ type: 'spend', billId: $('lean-bill').value, targetSeat: s.id, steps }, 'Capital spent');
+  };
+  $('lean-dlg').showModal();
+  $('lean-bill').focus();
 }
 
 function renderVote(mySeat) {
@@ -327,7 +333,6 @@ function renderVote(mySeat) {
 }
 
 let memFilter = 'all';
-let spendTarget = null;
 
 function renderMembers() {
   const t = $('members');
@@ -353,11 +358,7 @@ function renderMembers() {
       <td class="muted">${s.committees.map((c) => COMMITTEE_LABELS[c]).join(', ') || '—'}</td>
       <td>${canSpend ? `<button class="btn small" type="button" data-lean="${s.id}">Lean on</button>` : ''}</td>
     </tr>`).join('')}</tbody>`;
-  t.querySelectorAll('[data-lean]').forEach((b) => (b.onclick = () => {
-    spendTarget = b.dataset.lean;
-    const st = $('st');
-    if (st) { st.value = spendTarget; $('spend-card').scrollIntoView({ behavior: 'smooth', block: 'center' }); st.focus(); }
-  }));
+  t.querySelectorAll('[data-lean]').forEach((b) => (b.onclick = () => openLean(b.dataset.lean)));
 }
 
 const signed = (n) => (n > 0 ? `+${n}` : `${n}`).replace('-', '−');
@@ -369,7 +370,7 @@ function renderOutcomes() {
   if (!o) return;
   const key = `cs-outcomes-${code}-${o.cycle}`;
   const dlg = $('outcomes');
-  if (!dlg.open && !localStorage.getItem(key)) { fillOutcomes(o); dlg.showModal(); localStorage.setItem(key, '1'); }
+  if (!dlg.open && !$('lean-dlg').open && !localStorage.getItem(key)) { fillOutcomes(o); dlg.showModal(); localStorage.setItem(key, '1'); }
 }
 
 function fillOutcomes(o) {
@@ -430,7 +431,7 @@ function renderMoodCard() {
 // One pop-up for news the student hasn't seen yet: any national mood shift first, then any events below it.
 function renderMoodAlert(mySeat) {
   const dlg = $('mood-dlg');
-  if (dlg.open || $('outcomes').open) return; // wait until the cycle summary is closed
+  if (dlg.open || $('outcomes').open || $('lean-dlg').open) return; // wait until other pop-ups close
   const md = view.mood ?? {};
   const hist = md.history ?? [];
   const count = md.count ?? hist.length;
