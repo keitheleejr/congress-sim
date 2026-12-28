@@ -382,22 +382,33 @@ export const SENATE = { blockBand: 0.08 }; // the majority leader blocks bills t
 // The range of positions the Senate will pass, from the senators themselves.
 //   filibuster on   between the 41st and 60th senators (60 votes from either side)
 //   filibuster off  between the median senator and the majority party's median
-export function senateWindow(senate) {
+//   shift           the national mood nudges the whole range left or right (see senateMoodShift)
+export function senateWindow(senate, shift = 0) {
   const xs = senate.members.map((m) => m.ideology);
-  if (senate.filibuster) return [xs[40], xs[59]];
+  if (senate.filibuster) return [xs[40] + shift, xs[59] + shift];
   const med = xs[50];
   const party = senateMedian(senate, senate.majorityParty);
-  return [Math.min(med, party), Math.max(med, party)];
+  return [Math.min(med, party) + shift, Math.max(med, party) + shift];
+}
+
+// Senators answer to the same voters. The mood leans the Senate toward the party it favors:
+// rLean is the Republican edge in points (half the generic-ballot lead plus a fifth of the
+// President's approval above or below 50, credited to the President's party). Each point
+// moves the Senate MOOD_PER_POINT on the ideology scale, capped at MOOD_SHIFT_CAP.
+export const SENATE_MOOD = { perPoint: 0.008, cap: 0.06 };
+export function senateMoodShift({ genericLead = 0, houseMajority = 'R', approval = 50, presidentParty = 'R' } = {}) {
+  const rLean = (houseMajority === 'R' ? genericLead : -genericLead) / 2 + (presidentParty === 'R' ? 1 : -1) * (approval - 50) / 5;
+  return round2(clamp(rLean * SENATE_MOOD.perPoint, -SENATE_MOOD.cap, SENATE_MOOD.cap));
 }
 
 // How the Senate handles a House-passed bill.
 //   passed   it sits inside the window (a clean CR always does)
 //   amended  the Senate moves it to the nearest edge of the window
 //   blocked  the Senate majority leader won't bring it up: it moves policy away from the majority
-export function senateOutcome(bill, senate) {
+export function senateOutcome(bill, senate, { shift = 0 } = {}) {
   const b = bill.position;
   const q = bill.statusQuo ?? 0;
-  const [lo, hi] = senateWindow(senate);
+  const [lo, hi] = senateWindow(senate, shift);
   const cleanCr = bill.kind === 'cr' && Math.abs(b - q) < 0.005;
   let position = b;
   let outcome = 'passed';
@@ -407,9 +418,9 @@ export function senateOutcome(bill, senate) {
     else if (Math.abs(b - edge) < Math.abs(q - edge) && Math.abs(b - q) < Math.abs(edge - q)) outcome = 'passed'; // a partial step toward the window
     else { position = round2(edge); outcome = 'amended'; } // too far: cut back to the window's edge
   }
-  const leader = senateMedian(senate, senate.majorityParty);
+  const leader = senateMedian(senate, senate.majorityParty) + shift;
   if (outcome !== 'blocked' && Math.abs(position - leader) - Math.abs(q - leader) > SENATE.blockBand) outcome = 'blocked';
-  return { outcome, position: outcome === 'blocked' ? b : position, window: [round2(lo), round2(hi)], needed: senate.filibuster ? 60 : 51 };
+  return { outcome, position: outcome === 'blocked' ? b : position, window: [round2(lo), round2(hi)], needed: senate.filibuster ? 60 : 51, shift };
 }
 
 // A veto override needs two-thirds: the bill must sit between the 34th and 67th senators.

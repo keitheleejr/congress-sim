@@ -153,3 +153,20 @@ test('the Senate: window from the senators, amendment to its edge, majority-lead
   assert.equal(senateOverride({ position: 0.9, statusQuo: 0 }, rSenate).passed, false);
   assert.equal(senateOverride({ position: 0.0, statusQuo: -0.5 }, rSenate).passed, true);
 });
+
+test('the national mood nudges the Senate a little, never a lot', async () => {
+  const { generateSenate, senateWindow, senateMoodShift, senateOutcome } = await import('../src/engine/engine.js');
+  assert.equal(senateMoodShift({ genericLead: 0, approval: 50 }), 0);
+  // A Democratic wave (House R majority trailing by 10, R President at 38%) leans it left.
+  const left = senateMoodShift({ genericLead: -10, houseMajority: 'R', approval: 38, presidentParty: 'R' });
+  assert.ok(left < 0 && left >= -0.06, String(left));
+  assert.equal(senateMoodShift({ genericLead: 40, approval: 90 }), 0.06, 'capped');
+  const s = generateSenate({ seed: 3, majorityParty: 'R', majoritySeats: 53 });
+  const [lo, hi] = senateWindow(s);
+  const [lo2, hi2] = senateWindow(s, left);
+  assert.ok(lo2 < lo && hi2 < hi);
+  // A bill just past the right edge passes as amended either way, but lands further left in a Democratic mood.
+  const calm = senateOutcome({ position: 0.6, statusQuo: 0 }, s);
+  const wave = senateOutcome({ position: 0.6, statusQuo: 0 }, s, { shift: left });
+  assert.ok(wave.position < calm.position);
+});

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Congress Sim works</title>
+<meta name="description" content="Congress Sim is a semester-long simulation of the U.S. House of Representatives for POLS 3210 at Valdosta State University.">
+<link rel="stylesheet" href="/app.css">
+<style>
+  body { background: var(--ground); }
+  .hero { background: var(--ink); color: #fff; padding: 56px 24px 48px; }
+  .hero .inner, .page { max-width: 860px; margin: 0 auto; }
+  .hero .eyebrow { color: #9FB3C8; font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  .hero h1 { font-size: 44px; line-height: 1.1; margin-top: 10px; }
+  .hero p { color: #D6DEE6; font-size: 18px; max-width: 680px; margin: 16px 0 0; line-height: 1.55; }
+  .hero .row { margin-top: 24px; }
+  .hero a.btn { text-decoration: none; display: inline-flex; align-items: center; padding: 10px 18px; }
+  .page { padding: 40px 24px 64px; }
+  section { margin-bottom: 40px; }
+  section h2 { font-size: 26px; margin-bottom: 12px; }
+  section p, section li { font-size: 16px; line-height: 1.65; }
+  section p { margin: 0 0 12px; }
+  ul { padding-left: 20px; margin: 0 0 12px; }
+  .cycle { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 18px 0 8px; counter-reset: step; }
+  .cycle div { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; font-size: 14px; line-height: 1.5; }
+  .cycle div b { display: block; font-family: 'Space Grotesk', sans-serif; font-size: 16px; margin-bottom: 4px; }
+  .cycle div b::before { counter-increment: step; content: counter(step) ". "; color: var(--accent); }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+  .grid2 .card h3 { margin-bottom: 6px; }
+  .grid2 .card p { font-size: 15px; margin: 0; }
+  .goals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+  .goals .card { padding: 16px; }
+  .goals .card .k { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 18px; }
+  .goals .card p { font-size: 14px; margin: 6px 0 0; line-height: 1.5; }
+  .pull { border-left: 4px solid var(--accent); padding: 4px 0 4px 16px; color: var(--muted); font-size: 17px; }
+  footer { border-top: 1px solid var(--line); padding: 20px 24px; color: var(--muted); font-size: 14px; text-align: center; }
+  @media (max-width: 720px) {
+    .hero h1 { font-size: 34px; }
+    .cycle, .goals, .grid2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header class="hero"><div class="inner">
+  <div class="eyebrow">POLS 3210 · Congress · Valdosta State University</div>
+  <h1>Congress Sim</h1>
+  <p>A semester-long simulation of the U.S. House of Representatives. Students serve as members of a 100-seat House alongside simulated colleagues. They write bills, work committees, trade favors, give speeches and cast votes, and in the end they face their voters.</p>
+  <div class="row"><a class="btn primary" href="/">Students: take your seat</a></div>
+</div></header>
+
+<main class="page">
+  <section>
+    <h2>The idea</h2>
+    <p>Textbooks describe Congress as a set of rules. Members experience it as a set of pressures: a district that might turn on them, party leaders who control the agenda, colleagues who want something in return, and a public mood that shifts week to week. Congress Sim puts students inside those pressures for a whole semester so they can see how the institution's rules shape what individual members can do.</p>
+    <p class="pull">Every student is a rank-and-file member. Nobody starts with power. You get it through the bills you pass, the deals you make and the votes you deliver.</p>
+  </section>
+
+  <section>
+    <h2>Your seat</h2>
+    <p>Each student gets a seat in a district with its own partisan lean, a party (Republican or Democrat), and a seat on one of three committees: <b>Appropriations</b>, <b>Agriculture</b> or <b>Foreign Affairs</b>. Some seats are safe. Others are swing districts where one bad vote can cost you. Seats come in types:</p>
+    <ul>
+      <li><b>Frontliners</b> hold competitive districts and have to watch every vote.</li>
+      <li><b>Hardliners</b> answer to their party's base more than to the middle.</li>
+      <li><b>Problem Solvers</b> work across the aisle.</li>
+      <li><b>Rank-and-file members</b> are a bit of everything.</li>
+    </ul>
+    <p>The rest of the House is simulated. Those members have their own ideology, party loyalty and electoral vulnerability, and they vote by weighing the policy in front of them against the status quo, their party's signals, their district and any favors they owe. The Speaker, the majority and minority leaders, and the committee chairs and ranking members are all simulated too.</p>
+  </section>
+
+  <section>
+    <h2>A legislative cycle</h2>
+    <p>The semester runs as a series of cycles, usually about a week each. Every cycle moves through five stages:</p>
+    <div class="cycle">
+      <div><b>Introduction</b>Members file bills by describing what they do in plain language. The instructor places each one on a liberal–conservative scale.</div>
+      <div><b>Committee</b>Committees mark up bills, members offer amendments, and committees vote on whether to report them.</div>
+      <div><b>Rules</b>Leaders decide which bills reach the floor and under what rules. Members count votes and cut deals.</div>
+      <div><b>Floor</b>The full House debates, considers amendments and votes.</div>
+      <div><b>Outcomes</b>Passed bills go to the Senate and the President. Everyone sees how the week changed their standing.</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>The tools of the job</h2>
+    <div class="grid2">
+      <div class="card"><h3>Bills and amendments</h3><p>Write a bill in up to 500 words or an amendment in 140 characters. Where it lands on the scale decides who will support it.</p></div>
+      <div class="card"><h3>Political capital</h3><p>Every member gets capital each cycle and can save it. Spend it to win over colleagues whose votes are within reach. Each simulated member's price is posted.</p></div>
+      <div class="card"><h3>Floor and committee speeches</h3><p>Ask to be recognized, then speak for or against a bill or amendment. A strong speech can move undecided colleagues, especially in your own party.</p></div>
+      <div class="card"><h3>Knowing your colleagues</h3><p>You can see every simulated member's ideology, loyalty and vulnerability. Figuring out who is persuadable is part of the job. The full whip count stays with leadership.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>The world outside the chamber</h2>
+    <p><b>Events.</b> The news doesn't wait for Congress. Event cards bring foreign crises, economic shocks, natural disasters that hit particular districts, and pressure from party activists. Some events are national. Others land on a handful of members.</p>
+    <p><b>National mood.</b> Each week the President's approval and the generic congressional ballot shift. The mood shapes the election at the end of the semester, so a bad stretch for your party is everyone's problem.</p>
+    <p><b>Government funding.</b> The government needs money. If Congress misses a funding deadline the government shuts down, and the shutdown costs members (the majority more than the minority) until a continuing resolution or a spending bill passes.</p>
+    <p><b>The Senate and the President.</b> A bill that passes the House isn't law yet. A simulated 100-member Senate waters down bills that can't reach 60 votes (when the filibuster is in place) and won't take up bills its majority opposes. Senators answer to the same voters, so the national mood moves them a little. The President can veto bills far from the White House's position, and overriding a veto takes two-thirds of both chambers.</p>
+  </section>
+
+  <section>
+    <h2>Changing the rules</h2>
+    <p>Over the semester the House can reform itself. It can give the Speaker control over floor rules, let leaders bypass committees, cut committee staff, ban or restore earmarks, or move power back to chairs and the rank and file. Each reform changes who holds the agenda and how members get cues. The chamber display tracks how centralized the House has become. Watching that power shift, and noticing who benefits, is one of the main lessons of the game.</p>
+  </section>
+
+  <section>
+    <h2>Winning</h2>
+    <p>At the start of the semester each student decides how much they care about three goals, the same trio political scientists use to explain how members behave:</p>
+    <div class="goals">
+      <div class="card"><div class="k">Reelection</div><p>Keep your district happy, and keep your seat.</p></div>
+      <div class="card"><div class="k">Good policy</div><p>Move the law toward what you believe in.</p></div>
+      <div class="card"><div class="k">Influence</div><p>Become someone whose bills pass and whose support matters.</p></div>
+    </div>
+    <p>The game ends with an election, either a midterm or a general election depending on the semester. The national mood, each district's lean and each member's standing at home decide who comes back. Winning your race adds a bonus to your reelection score. Losing it costs you.</p>
+  </section>
+
+  <section>
+    <h2>What students take away</h2>
+    <ul>
+      <li>Why members defer to leaders, and when they don't.</li>
+      <li>How committees, floor rules and agenda control shape outcomes before anyone votes.</li>
+      <li>Why bicameralism and the veto force compromise.</li>
+      <li>How electoral pressure, party loyalty and policy goals pull against one another.</li>
+      <li>How institutional reforms change who holds power, sometimes in ways nobody intended.</li>
+    </ul>
+  </section>
+</main>
+
+<footer>Congress Sim was built for Dr. Keith Lee's Congress course at Valdosta State University.</footer>
+</body>
+</html>

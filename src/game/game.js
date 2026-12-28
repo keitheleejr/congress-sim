@@ -6,7 +6,7 @@ import {
   generateChamber, tallyVote, committeeVote, floorPasses, overridePasses, senateCheck, presidentCheck,
   approvalChange, applyReform, centralizationIndex, runMidterm, mulberry32, clamp, REFORMS,
   CAPITAL_PER_CYCLE, COMMITTEES, DEFAULT_SETTINGS, MAX_STUDENTS, whipProjection, speechEffects,
-  generateSenate, senateOutcome, senateOverride,
+  generateSenate, senateOutcome, senateOverride, senateMoodShift,
 } from '../engine/engine.js';
 
 export class GameError extends Error {
@@ -738,7 +738,7 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
 
 function resolveSenateAndPresident(state, bill) {
   if (state.senate) {
-    const sen = senateOutcome(bill, state.senate);
+    const sen = senateOutcome(bill, state.senate, { shift: senateShift(state) });
     bill.senate = sen;
     if (sen.outcome === 'blocked') {
       bill.stage = 'died';
@@ -818,6 +818,12 @@ export function suggestedSwing(state) {
   const penalty = electionType(state) === 'midterm' ? (same ? -MIDTERM_PENALTY : MIDTERM_PENALTY) : 0;
   const raw = m.majority / 2 + (same ? presTerm : -presTerm) + penalty;
   return Math.round(clamp(raw, -10, 10) * 2) / 2;
+}
+
+// How far the national mood leans the Senate (positive = toward Republicans).
+export function senateShift(state) {
+  const m = state.mood ?? { president: 45, majority: 0 };
+  return senateMoodShift({ genericLead: m.majority, houseMajority: state.majorityParty, approval: m.president, presidentParty: presidentParty(state) });
 }
 
 // ---------- Funding and shutdowns ----------
@@ -1212,7 +1218,7 @@ export function viewFor(state, seatId) {
     deals: state.deals,
     amendments: state.amendments ?? [],
     funding: state.funding ?? { status: 'funded', deadlineCycle: null, shutdownSessions: 0, log: [] },
-    senate: state.senate ? { majorityParty: state.senate.majorityParty, seats: state.senate.seats, filibuster: state.senate.filibuster } : null,
+    senate: state.senate ? { majorityParty: state.senate.majorityParty, seats: state.senate.seats, filibuster: state.senate.filibuster, moodShift: senateShift(state) } : null,
     mood: { president: state.mood?.president ?? 45, majority: state.mood?.majority ?? 0, history: (state.mood?.history ?? []).slice(-12), presidentParty: presidentParty(state) },
     // Statement text is public; scores are shown only to their authors.
     speeches: (state.speeches ?? []).map((x) => (x.seatId === seatId ? x : { ...x, quality: null })),
@@ -1260,7 +1266,7 @@ export function whipCount(state, billId) {
   });
   const count = (v) => members.filter((m) => m.vote === v).length;
   const need = inCommittee ? Math.floor(pool.length / 2) + 1 : state.settings.passThreshold;
-  const senate = state.senate ? senateOutcome(bill, state.senate) : null;
+  const senate = state.senate ? senateOutcome(bill, state.senate, { shift: senateShift(state) }) : null;
   return {
     billId, stage: bill.stage, scope: inCommittee ? 'committee' : 'floor', need, senate,
     yes: count('yes'), no: count('no'), students: count('student'),

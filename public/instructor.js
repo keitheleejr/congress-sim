@@ -176,6 +176,10 @@ async function renderDeck() {
 
 let whipBill = null;
 function senateLine(s) {
+  const lean = s.shift ? ` The national mood is leaning the Senate ${Math.abs(s.shift) >= 0.04 ? 'noticeably' : 'slightly'} toward ${s.shift > 0 ? 'Republicans' : 'Democrats'} (${s.shift > 0 ? '+' : ''}${s.shift}).` : '';
+  return senateCore(s) + lean;
+}
+function senateCore(s) {
   if (s.outcome === 'passed') return `passes as written (needs ${s.needed}; the Senate will pass anything from ${fmtPos(s.window[0])} to ${fmtPos(s.window[1])}).`;
   if (s.outcome === 'amended') return `the Senate cuts it back to ${fmtPos(s.position)} to reach ${s.needed} votes, and the House accepts that version.`;
   return 'the Senate majority leader won\'t bring it up; it dies there.';
