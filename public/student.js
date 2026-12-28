@@ -345,7 +345,7 @@ function renderFunding() {
   const f = view.funding ?? {};
   if (f.status === 'shutdown') {
     card.className = 'card alert';
-    card.innerHTML = `<h2>The government is shut down</h2><p style="margin:6px 0 0">${f.shutdownSessions ? `Shutdown sessions so far: <b>${f.shutdownSessions}</b>. ` : 'Funding lapsed at the end of the floor session. '}Every session it lasts costs every member approval (the majority more) and drags down public approval. A continuing resolution or full-year appropriations bill that becomes law reopens the government.</p>`;
+    card.innerHTML = `<h2>The government is shut down</h2><p style="margin:6px 0 0">${f.shutdownSessions ? `Shutdown sessions so far: <b>${f.shutdownSessions}</b>. ` : 'Funding lapsed at the end of the floor session. '}Every session it lasts costs every member district approval (the majority more). A continuing resolution or full-year appropriations bill that becomes law reopens the government.</p>`;
   } else if (f.deadlineCycle !== null && f.deadlineCycle !== undefined) {
     card.className = 'card notice';
     card.innerHTML = `<h2>Funding deadline</h2><p style="margin:6px 0 0">Government funding runs out after the <b>cycle ${f.deadlineCycle}</b> floor session${f.deadlineCycle === view.cycle ? ' (this cycle)' : ''}. Pass a continuing resolution or full-year appropriations bill to avoid a shutdown.</p>`;

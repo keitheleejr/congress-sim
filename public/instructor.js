@@ -118,7 +118,7 @@ function fillSeatChoices() {
 function renderFunding() {
   const f = state.funding ?? { status: 'funded', deadlineCycle: null, shutdownSessions: 0, log: [] };
   $('funding-status').innerHTML = f.status === 'shutdown'
-    ? `<b style="color:var(--warn)">Government shut down</b> · ${f.shutdownSessions} session(s) so far. Each session: majority −2, minority −1 approval, public −2.`
+    ? `<b style="color:var(--warn)">Government shut down</b> · ${f.shutdownSessions} session(s) so far. Each session: majority −2, minority −1 district approval.`
     : f.deadlineCycle !== null && f.deadlineCycle !== undefined
       ? `<b>Funded</b> through the cycle ${f.deadlineCycle} floor session.`
       : '<b>Funded</b> · no deadline set.';
@@ -134,7 +134,6 @@ async function renderDeck() {
   const effect = (c) => [
     c.approval ? `approval ${c.approval > 0 ? '+' : ''}${c.approval}` : '',
     c.capital ? `capital +${c.capital}` : '',
-    c.publicApproval ? `public ${c.publicApproval}` : '',
     c.partyApproval?.majority ? `majority ${c.partyApproval.majority}` : '',
     c.pressure ? `${c.pressure.amount > 0 ? 'push for' : 'push against'} ${c.pressure.kind === 'funding' ? 'funding bills' : COMMITTEE_LABELS[c.pressure.committee] + ' bills'}${c.pressure.onTargets ? ' (hit members)' : ''}` : '',
     c.statusQuo ? `${COMMITTEE_LABELS[c.statusQuo.committee]} status quo ${c.statusQuo.shift > 0 ? '+' : ''}${c.statusQuo.shift}` : '',
@@ -443,7 +442,7 @@ $('event-form').addEventListener('submit', (e) => {
   const card = {
     title: $('ev-title').value, text: $('ev-text').value,
     targets: [...$('ev-targets').selectedOptions].map((o) => o.value),
-    approval: +$('ev-appr').value || 0, capital: +$('ev-cap').value || 0, publicApproval: +$('ev-pub').value || 0,
+    approval: +$('ev-appr').value || 0, capital: +$('ev-cap').value || 0,
   };
   admin({ type: 'event', card }, 'Event released').then(() => $('event-form').reset());
 });

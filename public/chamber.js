@@ -72,7 +72,7 @@ async function refresh() {
   $('spark-end').textContent = `Cycle ${v.cycle}`;
 
   $('laws').textContent = v.bills.filter((b) => b.cycle === v.cycle && b.stage === 'law').length;
-  $('pa').textContent = `${v.publicApproval}%`;
+  $('laws-total').textContent = v.bills.filter((b) => b.stage === 'law').length;
   const rules = [
     v.rules.cueSource === 'leader' ? 'Members follow party leaders' : 'Members follow committee chairs',
     v.rules.chairSelection === 'caucus' ? 'Caucus elects chairs' : 'Chairs by seniority',

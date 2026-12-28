@@ -102,10 +102,9 @@
           <label for="ev-text">Text</label><input id="ev-text" type="text">
           <label for="ev-targets">Hits (Ctrl or Cmd to pick several; pick none for class-wide news with no score effect)</label>
           <select id="ev-targets" multiple size="6"></select>
-          <div class="stat-grid">
-            <div><label for="ev-appr">Approval ±</label><input id="ev-appr" type="number" value="0"></div>
+          <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+            <div><label for="ev-appr">District approval ±</label><input id="ev-appr" type="number" value="0"></div>
             <div><label for="ev-cap">Capital ±</label><input id="ev-cap" type="number" value="0"></div>
-            <div><label for="ev-pub">Public ±</label><input id="ev-pub" type="number" value="0"></div>
           </div>
           <div class="row" style="margin-top:12px"><button class="btn" type="submit">Release</button></div>
         </form></details>
