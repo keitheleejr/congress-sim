@@ -305,11 +305,14 @@ function renderMembers() {
   const keep = box.scrollTop;
   requestAnimationFrame(() => (box.scrollTop = keep));
   const canSpend = !!view.me && view.bills.some((b) => b.cycle === view.cycle && ['committee', 'reported', 'floor'].includes(b.stage));
-  t.innerHTML = `<thead><tr><th>Member</th><th>Party</th><th>Ideology</th><th>Cost per step</th><th>Committees</th><th></th></tr></thead><tbody>
+  const level = (v) => (v >= 0.67 ? 'high' : v >= 0.34 ? 'medium' : 'low');
+  t.innerHTML = `<thead><tr><th>Member</th><th>Party</th><th>Ideology</th><th>Loyalty</th><th>Vulnerability</th><th>Cost per step</th><th>Committees</th><th></th></tr></thead><tbody>
     ${bots.map((s) => `<tr>
       <td>${esc(s.districtName)} <span class="muted">${lean(s.lean)}</span>${/^(speaker|majority-leader|minority-leader|chair-|ranking-)/.test(s.role ?? '') ? `<div class="muted">${esc(roleLabel(s.role))}</div>` : ''}</td>
       <td class="party-${s.party}">${s.party}</td>
       <td style="font-variant-numeric:tabular-nums">${fmtPos(s.ideology)}</td>
+      <td style="font-variant-numeric:tabular-nums">${s.loyalty.toFixed(2)} <span class="muted">${level(s.loyalty)}</span></td>
+      <td style="font-variant-numeric:tabular-nums">${s.vulnerability.toFixed(2)} <span class="muted">${level(s.vulnerability)}</span></td>
       <td>${s.price}</td>
       <td class="muted">${s.committees.map((c) => COMMITTEE_LABELS[c]).join(', ') || '—'}</td>
       <td>${canSpend ? `<button class="btn small" type="button" data-lean="${s.id}">Lean on</button>` : ''}</td>

@@ -148,12 +148,10 @@ test('midterm keeps defeated students in the game', () => {
   for (const s of lost) assert.equal(s.newRole, 'lobbyist');
 });
 
-test('views hide join codes and bots\' loyalty', () => {
+test('views hide join codes', () => {
   const g = newGame({ roster });
   const v = viewFor(g, null);
   assert.ok(!JSON.stringify(v).includes(g.students.st1.joinCode));
-  const bot = v.seats.find((s) => s.controller === 'bot');
-  assert.equal(bot.loyalty, undefined);
   const mine = viewFor(g, g.students.st1.seatId);
   assert.ok(typeof mine.me.ideology === 'number');
 });
@@ -198,13 +196,11 @@ test('whip count projects the floor and prices persuadable members', async () =>
   assert.equal(after.yes, before.yes + 1);
 });
 
-test('ideology and price are public from cycle 1; loyalty and vulnerability are not', () => {
+test('ideology, loyalty, vulnerability and price are public from cycle 1', () => {
   const g = newGame({ roster });
   const bot = viewFor(g, null).seats.find((s) => s.controller === 'bot');
   assert.ok(bot.price > 0);
-  assert.equal(typeof bot.ideology, 'number');
-  assert.equal(bot.loyalty, undefined);
-  assert.equal(bot.vulnerability, undefined);
+  for (const k of ['ideology', 'loyalty', 'vulnerability']) assert.equal(typeof bot[k], 'number', k);
 });
 
 test('sponsor can revise or withdraw a bill only before markup', async () => {
