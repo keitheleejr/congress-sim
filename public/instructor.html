@@ -50,6 +50,22 @@
 
       <section class="card" id="vote-panel"></section>
 
+      <section class="card" id="speech-panel">
+        <h2>Speeches</h2>
+        <div id="speech-queue"></div>
+        <h3 style="margin-top:12px">Record a speech given in class</h3>
+        <form id="speech-form">
+          <label for="sp-who">Speaker</label><select id="sp-who"></select>
+          <label for="sp-bill">Bill</label><select id="sp-bill"></select>
+          <label for="sp-stance">Argued</label><select id="sp-stance"><option value="1">For the bill</option><option value="-1">Against the bill</option></select>
+          <label for="sp-note">Note <span class="muted">(optional; students see it)</span></label><input id="sp-note" type="text" maxlength="300">
+          <label>Score</label>
+          <div class="row" id="sp-scores"></div>
+        </form>
+        <p class="muted" style="margin-top:8px">1 = no effect · 3 = solid · 5 = moved the room. Committee speeches move committee votes; floor speeches move floor votes.</p>
+        <div id="speech-recent" class="muted" style="margin-top:8px"></div>
+      </section>
+
       <section class="card">
         <h2>Reforms</h2>
         <p class="muted">Adopt a reform after the chamber votes for it. It takes effect from the next vote.</p>

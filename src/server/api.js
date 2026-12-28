@@ -107,6 +107,7 @@ export async function handle(req, { store, env, now = Date.now() }) {
           case 'withdraw-bill': return G.withdrawBill(state, seatId, body.billId, now);
           case 'amend': return G.offerAmendment(state, seatId, body.billId, { note: body.note }, now);
           case 'withdraw-amendment': return G.withdrawAmendment(state, seatId, body.amendmentId);
+          case 'statement': return G.submitStatement(state, seatId, body.billId, body, now);
           case 'cue': return G.setCue(state, seatId, body.billId, body.cue);
           case 'rule': return G.setRule(state, seatId, body.billId, body.rule);
           case 'bypass': return G.bypassCommittee(state, seatId, body.billId);
@@ -176,6 +177,7 @@ export async function handle(req, { store, env, now = Date.now() }) {
             case 'cue': return G.setCue(state, body.seatId, body.billId, body.cue);
             case 'rule': return G.setRule(state, 'instructor', body.billId, body.rule);
             case 'score': return G.scoreBill(state, body.billId, body.position, now);
+            case 'score-speech': return G.scoreSpeech(state, body, now);
             case 'cue-override': return G.overrideCue(state, body.billId, body.kind, body.party, body.cue);
             case 'autopilot': return G.setAutopilot(state, body.seatId, body.on);
             case 'add-student': return G.addStudent(state, body.name, now);

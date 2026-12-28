@@ -5,7 +5,7 @@
 import {
   generateChamber, tallyVote, committeeVote, floorPasses, overridePasses, senateCheck, presidentCheck,
   approvalChange, applyReform, centralizationIndex, runMidterm, mulberry32, clamp, REFORMS,
-  CAPITAL_PER_CYCLE, COMMITTEES, DEFAULT_SETTINGS, MAX_STUDENTS, whipProjection,
+  CAPITAL_PER_CYCLE, COMMITTEES, DEFAULT_SETTINGS, MAX_STUDENTS, whipProjection, speechEffects,
 } from '../engine/engine.js';
 
 export class GameError extends Error {
@@ -73,6 +73,7 @@ export function newGame({ seed = 2027, roster = [], settings = {}, districts, no
     scores: Object.fromEntries(chamber.seats.map((s) => [s.id, { policy: 0, influence: 0 }])),
     deals: [],
     amendments: [], // offered by students; the instructor opens votes on them
+    speeches: [], // committee and floor speeches the instructor scores
     events: [],
     history: [{ cycle: 0, centralization: centralizationIndex([]), billsPassed: 0, publicApproval: 45 }],
     publicApproval: 45,
@@ -295,6 +296,66 @@ export function withdrawBill(state0, seatId, billId, now = 0) {
   bill.history.push({ cycle: state.cycle, text: 'Withdrawn by sponsor' });
   log(state, now, `${bill.num} withdrawn by its sponsor`);
   return state;
+}
+
+// ---------- Speeches ----------
+
+export const STATEMENT_WORDS = 150;
+
+// Scope follows where the bill is: committee speeches move committee votes, floor
+// speeches move floor and override votes.
+const scopeOf = (bill) => (bill.stage === 'committee' ? 'committee' : 'floor');
+
+// A student submits a written statement; it waits for the instructor's score.
+export function submitStatement(state0, seatId, billId, { stance, text }, now = 0) {
+  const state = clone(state0);
+  const seat = seatOf(state, seatId);
+  const bill = billOf(state, billId);
+  if (!['committee', 'floor', 'reported', 'vetoed'].includes(bill.stage)) throw new GameError('That bill is not being debated');
+  if (bill.stage === 'committee' && !seat.committees.includes(bill.committee)) throw new GameError('Only committee members speak in markup', 403);
+  const st = Number(stance);
+  if (![1, -1].includes(st)) throw new GameError('Say whether you speak for or against the bill');
+  const t = String(text ?? '').trim();
+  if (!t) throw new GameError('Write your statement');
+  if (wordCount(t) > STATEMENT_WORDS) throw new GameError(`Keep it to ${STATEMENT_WORDS} words`);
+  state.speeches ??= [];
+  const scope = scopeOf(bill);
+  if (state.speeches.some((x) => x.billId === billId && x.seatId === seatId && x.scope === scope && x.status === 'pending')) throw new GameError('You already have a statement waiting on this bill');
+  state.speeches.push({ id: `SP${state.speeches.length + 1}`, billId, seatId, party: seat.party, scope, stance: st, text: t, kind: 'written', quality: null, status: 'pending', cycle: state.cycle, at: now });
+  return state;
+}
+
+// The instructor scores a written statement, or records a speech given in class.
+export function scoreSpeech(state0, { speechId, seatId, billId, stance, quality, note }, now = 0) {
+  const state = clone(state0);
+  const q = Number(quality);
+  if (![1, 2, 3, 4, 5].includes(q)) throw new GameError('Score the speech from 1 to 5');
+  state.speeches ??= [];
+  let sp;
+  if (speechId) {
+    sp = state.speeches.find((x) => x.id === speechId);
+    if (!sp || sp.status !== 'pending') throw new GameError('That statement is not waiting for a score');
+  } else {
+    const seat = seatOf(state, seatId);
+    const bill = billOf(state, billId);
+    const st = Number(stance);
+    if (![1, -1].includes(st)) throw new GameError('For or against?');
+    sp = { id: `SP${state.speeches.length + 1}`, billId, seatId, party: seat.party, scope: scopeOf(bill), stance: st, text: String(note ?? '').slice(0, 300), kind: 'spoken', status: 'pending', cycle: state.cycle, at: now };
+    state.speeches.push(sp);
+  }
+  sp.quality = q;
+  sp.status = 'scored';
+  if (q >= 4) bump(state, sp.seatId, 'influence', q - 3);
+  const bill = billOf(state, sp.billId);
+  const who = state.seats.find((s) => s.id === sp.seatId);
+  log(state, now, `${who?.studentId ? state.students[who.studentId].name : sp.seatId} ${sp.stance > 0 ? 'for' : 'against'} ${bill.num} (${sp.scope}) scored ${q}`);
+  return state;
+}
+
+// Utility nudges from scored speeches on a bill in a scope ('committee' | 'floor').
+export function speechNudges(state, billId, scope) {
+  const list = (state.speeches ?? []).filter((x) => x.billId === billId && x.scope === scope && x.status === 'scored');
+  return speechEffects(state.seats, list);
 }
 
 // ---------- Cues ----------
@@ -561,7 +622,9 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
   if (!vote || vote.status !== 'open') throw new GameError('That vote is not open');
   const bill = billOf(state, vote.billId);
   const favors = state.favors[bill.id] ?? {};
-  const ctx = ctxFor(state, { voteId: vote.id, favors });
+  // Speeches argue for or against the bill, so they count on the bill's own votes, not amendments.
+  const speech = vote.kind === 'amendment' ? {} : speechNudges(state, bill.id, vote.members ? 'committee' : 'floor');
+  const ctx = ctxFor(state, { voteId: vote.id, favors, speech });
   const base = vote.kind === 'amendment'
     ? { ...bill, position: vote.amendment.position, statusQuo: bill.position } // amendment vs the bill as it stands
     : bill;
@@ -850,6 +913,8 @@ export function viewFor(state, seatId) {
     events: state.events.filter((e) => !e.private || (seatId && e.targets?.includes(seatId))),
     deals: state.deals,
     amendments: state.amendments ?? [],
+    // Statement text is public; scores are shown only to their authors.
+    speeches: (state.speeches ?? []).map((x) => (x.seatId === seatId ? x : { ...x, quality: null })),
     me: me ? {
       seatId: me.id,
       name: myStudent?.name,
@@ -880,7 +945,7 @@ export function whipCount(state, billId) {
   if (bill.position === null || bill.position === undefined) return { billId, unscored: true };
   const inCommittee = bill.stage === 'committee';
   const cued = { ...bill, cues: effectiveCues(state, bill) };
-  const ctx = ctxFor(state, { favors: state.favors[billId] ?? {}, ...(inCommittee ? { rules: { ...state.rules, cueSource: 'chair' } } : {}) });
+  const ctx = ctxFor(state, { favors: state.favors[billId] ?? {}, speech: speechNudges(state, billId, inCommittee ? 'committee' : 'floor'), ...(inCommittee ? { rules: { ...state.rules, cueSource: 'chair' } } : {}) });
   const pool = inCommittee ? state.seats.filter((s) => s.committees.includes(bill.committee)) : state.seats;
   const members = pool.map((seat) => {
     const base = { id: seat.id, districtName: seat.districtName, party: seat.party, lean: seat.lean, price: seat.price };

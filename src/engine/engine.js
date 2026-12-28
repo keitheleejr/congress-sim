@@ -260,9 +260,10 @@ export function voteUtility(seat, bill, ctx) {
   const districtRisk = Math.abs(b - d) - Math.abs(q - d);
   const shockRand = mulberry32(hashString(`${ctx.voteId ?? bill.id}:${seat.id}`));
   const shock = (shockRand() * 2 - 1) * s.shock;
-  const uYes = -Math.abs(b - x) + seat.loyalty * cue + favors + project - seat.vulnerability * s.districtWeight * districtRisk + shock;
+  const speech = ctx.speech?.[seat.id] ?? 0; // persuasion from scored speeches (see speechEffects)
+  const uYes = -Math.abs(b - x) + seat.loyalty * cue + favors + project + speech - seat.vulnerability * s.districtWeight * districtRisk + shock;
   const uNo = -Math.abs(q - x);
-  return { uYes, uNo, terms: { distance: -Math.abs(b - x), cue: seat.loyalty * cue, favors, project, districtRisk: -seat.vulnerability * s.districtWeight * districtRisk, shock, statusQuo: uNo } };
+  return { uYes, uNo, terms: { distance: -Math.abs(b - x), cue: seat.loyalty * cue, favors, project, speech, districtRisk: -seat.vulnerability * s.districtWeight * districtRisk, shock, statusQuo: uNo } };
 }
 
 export function botVote(seat, bill, ctx) {
@@ -310,6 +311,30 @@ export function committeeVote(chamber, bill, ctx, ballots = {}) {
   const tally = tallyVote(chamber.seats, bill, { ...ctx, rules: { ...ctx.rules, cueSource: 'chair' } }, ballots, { members });
   const staffPenalty = ctx.rules?.committeeStaff === 'half';
   return { ...tally, members, reported: tally.yes > tally.no, extraSession: staffPenalty };
+}
+
+// ---------- Speeches ----------
+
+// A scored speech nudges bot votes the way the speaker argued. Quality 1 does nothing;
+// 5 is the most persuasive. Members of the speaker's party feel it fully, the other party
+// less, and the total any one member feels on a bill is capped.
+export const SPEECH_WEIGHT = [0, 0, 0.03, 0.06, 0.09, 0.12]; // by quality 0..5
+export const SPEECH_CROSS_PARTY = 0.4;
+export const SPEECH_CAP = 0.25;
+
+// speeches: [{ seatParty, stance: +1 | -1, quality }]; returns { [seatId]: utility }
+export function speechEffects(seats, speeches) {
+  const out = {};
+  if (!speeches.length) return out;
+  for (const seat of seats) {
+    let total = 0;
+    for (const sp of speeches) {
+      const w = SPEECH_WEIGHT[sp.quality] ?? 0;
+      total += sp.stance * w * (sp.party === seat.party ? 1 : SPEECH_CROSS_PARTY);
+    }
+    out[seat.id] = clamp(total, -SPEECH_CAP, SPEECH_CAP);
+  }
+  return out;
 }
 
 // ---------- Senate and President ----------

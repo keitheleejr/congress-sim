@@ -110,6 +110,7 @@ function renderRest() {
 
   renderIntro(mySeat);
   renderAmend(mySeat);
+  renderSpeech(mySeat);
   renderSpend();
   renderVote(mySeat);
   renderWhip(mySeat);
@@ -200,6 +201,43 @@ function renderAmend(mySeat) {
     });
   }
   card.querySelectorAll('[data-unamend]').forEach((b) => (b.onclick = () => act({ type: 'withdraw-amendment', amendmentId: b.dataset.unamend }, 'Amendment withdrawn')));
+}
+
+function speakableBills(mySeat) {
+  return view.bills.filter((b) => b.cycle === view.cycle && b.position !== null && (
+    (b.stage === 'committee' && view.phase === 'committee' && mySeat.committees.includes(b.committee)) ||
+    (['floor', 'reported', 'vetoed'].includes(b.stage) && ['rules', 'floor'].includes(view.phase))));
+}
+
+function renderSpeech(mySeat) {
+  const card = $('speech-card');
+  if (!mySeat) { card.classList.add('hidden'); return; }
+  const bills = speakableBills(mySeat);
+  const mine = (view.speeches ?? []).filter((x) => x.seatId === mySeat.id && x.cycle === view.cycle);
+  if (!bills.length && !mine.length) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  if (inUse(card)) return;
+  card.innerHTML = `<h2>Make a statement</h2>
+    ${bills.length ? `<p class="muted">Argue for or against a bill in writing (up to 150 words). Your instructor scores it, and a strong statement can move undecided members. Speeches you give in class count too.</p>
+    <form id="spform">
+      <label for="spb">Bill</label><select id="spb">${bills.map((b) => `<option value="${b.id}">${esc(b.num)} ${esc(b.title)} (${b.stage === 'committee' ? 'committee' : 'floor'})</option>`).join('')}</select>
+      <label for="sps">I speak</label><select id="sps"><option value="1">For the bill</option><option value="-1">Against the bill</option></select>
+      <label for="spt">Statement <span class="muted" id="spc">(0 of 150 words)</span></label>
+      <textarea id="spt" required style="min-height:110px"></textarea>
+      <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">Submit statement</button></div>
+    </form>` : '<p class="muted">No bill is being debated where you can speak right now.</p>'}
+    ${mine.length ? `<div style="margin-top:14px">${mine.map((x) => {
+      const b = view.bills.find((y) => y.id === x.billId);
+      return `<div style="border-top:1px solid var(--line-soft);padding:8px 0;font-size:14px"><b>${esc(b?.num)}</b> · ${x.stance > 0 ? 'for' : 'against'} · ${x.kind === 'spoken' ? 'in class' : 'written'} · ${x.scope}<br><span class="muted">${x.status === 'scored' ? `Scored ${x.quality} of 5` : 'Awaiting score'}</span></div>`;
+    }).join('')}</div>` : ''}`;
+  if (bills.length) {
+    $('spt').addEventListener('input', () => { const n = wordCount($('spt').value); $('spc').textContent = `(${n} of 150 words)`; $('spc').style.color = n > 150 ? 'var(--warn)' : ''; });
+    $('spform').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (wordCount($('spt').value) > 150) return toast('Keep it to 150 words', true);
+      act({ type: 'statement', billId: $('spb').value, stance: +$('sps').value, text: $('spt').value }, 'Statement submitted');
+    });
+  }
 }
 
 function sponsorControls(bill, mySeat) {
@@ -329,7 +367,10 @@ function renderBills(mySeat) {
   const cueKind = view.rules.cueSource === 'leader' ? 'leader' : 'chair';
   $('bills').innerHTML = `<thead><tr><th>Bill</th><th>Committee</th><th>Stage</th><th>Position</th><th>${cueKind === 'leader' ? 'Party leaders' : 'Chair / ranking member'}</th></tr></thead><tbody>
     ${bills.map((b) => `<tr>
-      <td><div style="font-weight:600">${esc(b.num)} ${esc(b.title)}</div><div class="muted">Sponsor: ${esc(seatName(b.sponsor))} · cycle ${b.cycle}</div>${b.description ? `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">What it does</summary><p style="margin:6px 0 0;white-space:pre-line;font-size:14px">${esc(b.description)}</p></details>` : ''}${sponsorControls(b, mySeat)}${cueControls(b, mySeat)}${ruleControls(b, mySeat)}${bypassControls(b, mySeat)}</td>
+      <td><div style="font-weight:600">${esc(b.num)} ${esc(b.title)}</div><div class="muted">Sponsor: ${esc(seatName(b.sponsor))} · cycle ${b.cycle}</div>${b.description ? `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">What it does</summary><p style="margin:6px 0 0;white-space:pre-line;font-size:14px">${esc(b.description)}</p></details>` : ''}${(() => {
+        const sts = (view.speeches ?? []).filter((x) => x.billId === b.id && x.text);
+        return sts.length ? `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">Statements (${sts.length})</summary>${sts.map((x) => `<p style="margin:6px 0 0;font-size:14px"><b>${esc(seatName(x.seatId))}</b>, ${x.stance > 0 ? 'for' : 'against'}: ${esc(x.text)}</p>`).join('')}</details>` : '';
+      })()}${sponsorControls(b, mySeat)}${cueControls(b, mySeat)}${ruleControls(b, mySeat)}${bypassControls(b, mySeat)}</td>
       <td>${COMMITTEE_LABELS[b.committee]}</td>
       <td><span class="pill ${b.stage}">${STAGE_LABELS[b.stage] ?? b.stage}</span>${b.rule ? `<div class="muted">${b.rule} rule</div>` : ''}${(() => { const n = (view.amendments ?? []).filter((a) => a.billId === b.id && a.status === 'pending').length; return n ? `<div class="muted">${n} amendment${n > 1 ? 's' : ''} waiting</div>` : ''; })()}</td>
       <td style="font-variant-numeric:tabular-nums">${b.position === null ? '<span class="muted">Awaiting score</span>' : fmtPos(b.position)}</td>

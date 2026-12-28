@@ -57,6 +57,7 @@ function render() {
   $('advance').textContent = NEXT[state.phase];
 
   renderVotePanel();
+  renderSpeeches();
   renderRoster();
   renderBills();
 
@@ -107,6 +108,40 @@ function fillSeatChoices() {
   const party = POSTS.maj.includes(role) ? state.majorityParty : state.majorityParty === 'R' ? 'D' : 'R';
   const seats = state.seats.filter((s) => s.party === party).sort((a, b) => (b.studentId ? 1 : 0) - (a.studentId ? 1 : 0) || Math.abs(b.lean) - Math.abs(a.lean));
   $('ar-seat').innerHTML = seats.map((s) => `<option value="${s.id}">${esc(seatLabel(s))}${s.role ? ` · ${esc(roleLabel(s.role))}` : ''}</option>`).join('');
+}
+
+function renderSpeeches() {
+  const speeches = state.speeches ?? [];
+  const name = (id) => { const s = state.seats.find((x) => x.id === id); return s ? seatLabel(s) : id; };
+  const billName = (id) => { const b = state.bills.find((x) => x.id === id); return b ? `${b.num} ${b.title}` : id; };
+  const scoreButtons = (attr) => [1, 2, 3, 4, 5].map((q) => `<button class="btn small" type="button" ${attr}="${q}">${q}</button>`).join('');
+  const pending = speeches.filter((x) => x.status === 'pending');
+  const q = $('speech-queue');
+  if (!inUse(q)) {
+    q.innerHTML = pending.length ? `<h3>Written statements to score</h3>${pending.map((x) => `
+      <div style="border-top:1px solid var(--line-soft);padding:10px 0">
+        <div><b>${esc(name(x.seatId))}</b> · ${x.stance > 0 ? 'for' : 'against'} ${esc(billName(x.billId))} · ${x.scope}</div>
+        <p style="margin:4px 0 6px;font-size:14px;white-space:pre-line">${esc(x.text)}</p>
+        <div class="row" data-speech="${x.id}">${scoreButtons('data-q')}</div>
+      </div>`).join('')}` : '<p class="muted">No written statements waiting.</p>';
+    q.querySelectorAll('[data-speech]').forEach((row) => row.querySelectorAll('[data-q]').forEach((b) =>
+      (b.onclick = () => admin({ type: 'score-speech', speechId: row.dataset.speech, quality: +b.dataset.q }, `Scored ${b.dataset.q}`))));
+  }
+  const form = $('speech-form');
+  if (!inUse(form)) {
+    const studs = state.seats.filter((s) => s.studentId).sort((a, b) => state.students[a.studentId].name.localeCompare(state.students[b.studentId].name));
+    $('sp-who').innerHTML = studs.map((s) => `<option value="${s.id}">${esc(seatLabel(s))}</option>`).join('');
+    const debatable = state.bills.filter((b) => b.position !== null && ['committee', 'reported', 'floor', 'vetoed'].includes(b.stage));
+    $('sp-bill').innerHTML = debatable.length ? debatable.map((b) => `<option value="${b.id}">${esc(b.num)} ${esc(b.title)} (${b.stage === 'committee' ? 'committee' : 'floor'})</option>`).join('') : '<option value="">No scored bill is being debated</option>';
+    $('sp-scores').innerHTML = scoreButtons('data-rec');
+    $('sp-scores').querySelectorAll('[data-rec]').forEach((b) => (b.onclick = () => {
+      if (!$('sp-bill').value) return toast('No bill to attach the speech to', true);
+      admin({ type: 'score-speech', seatId: $('sp-who').value, billId: $('sp-bill').value, stance: +$('sp-stance').value, quality: +b.dataset.rec, note: $('sp-note').value }, `Speech recorded: ${b.dataset.rec}`)
+        .then(() => ($('sp-note').value = ''));
+    }));
+  }
+  const recent = speeches.filter((x) => x.status === 'scored').slice(-6).reverse();
+  $('speech-recent').innerHTML = recent.length ? `<b>Recent:</b><br>${recent.map((x) => `${esc(name(x.seatId))} ${x.stance > 0 ? 'for' : 'against'} ${esc(state.bills.find((b) => b.id === x.billId)?.num)} · ${x.scope} · ${x.quality}/5`).join('<br>')}` : '';
 }
 
 function renderVotePanel() {
