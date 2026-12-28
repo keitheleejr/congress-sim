@@ -385,7 +385,7 @@ export const CAPITAL_PER_CYCLE = {
   'ranking-appropriations': 4,
   'ranking-agriculture': 4,
   'ranking-foreign-affairs': 4,
-  default: 4,
+  default: 6,
 };
 
 // ---------- Rules regimes ----------
