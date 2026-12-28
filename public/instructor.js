@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 let key = sessionStorage.getItem('cs-key');
 let state = null;
 let pub = null;
+let settingUp = false; // true while the 'new game' form replaces a running game
 
 const NEXT = { setup: 'Start cycle 1: introduction', introduction: 'Go to committee markup', committee: 'Go to Rules and whipping', rules: 'Go to the floor', floor: 'Go to outcomes', outcomes: 'Start the next cycle' };
 // Only a field someone is typing in or choosing from blocks a redraw; a clicked button does not.
@@ -29,6 +30,7 @@ async function download(path, name) {
 }
 
 async function refresh() {
+  if (settingUp) return;
   try {
     state = await api('admin/state', { key });
     pub = await api('state');
@@ -188,13 +190,30 @@ $('restore').onchange = async (e) => {
 };
 $('reset').onclick = () => {
   if (!confirm('Start a new game? Download a backup first. The current game will be replaced.')) return;
+  settingUp = true;
   state = null; render();
   $('new-form').dataset.replace = 'true';
+  $('cancel-new').classList.remove('hidden');
+};
+$('cancel-new').onclick = () => {
+  settingUp = false;
+  $('new-form').dataset.replace = '';
+  $('cancel-new').classList.add('hidden');
+  refresh();
 };
 $('new-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const roster = $('roster').value.split('\n').map((s) => s.trim()).filter(Boolean);
-  admin({ type: 'new-game', roster, seed: +$('seed').value || 2027, confirmReplace: $('new-form').dataset.replace === 'true' }, 'Game created');
+  const confirmReplace = $('new-form').dataset.replace === 'true';
+  api('admin', { method: 'POST', key, body: { type: 'new-game', roster, seed: +$('seed').value || 2027, confirmReplace } })
+    .then(() => {
+      settingUp = false;
+      $('new-form').dataset.replace = '';
+      $('cancel-new').classList.add('hidden');
+      toast('Game created');
+      refresh();
+    })
+    .catch((err) => toast(err.message, true)); // stay on the form so nothing typed is lost
 });
 $('add-form').addEventListener('submit', (e) => {
   e.preventDefault();
