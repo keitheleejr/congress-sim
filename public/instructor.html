@@ -54,15 +54,6 @@
         <div class="row" style="margin-top:10px"><button class="btn primary" id="advance" type="button"></button></div>
       </section>
 
-      <section class="card" id="vote-panel"></section>
-
-      <section class="card" id="speech-panel">
-        <h2>Speaker queue</h2>
-        <p class="muted">Students who asked to speak, in the order they asked. Call on them, then score the speech: 1 = no effect · 3 = solid · 5 = moved the room.</p>
-        <div id="speech-queue"></div>
-        <div id="speech-recent" class="muted" style="margin-top:8px"></div>
-      </section>
-
       <section class="card">
         <h2>Reforms</h2>
         <p class="muted">Adopt a reform after the chamber votes for it. It takes effect from the next vote.</p>
@@ -80,25 +71,6 @@
         <p class="muted">Files a continuing resolution from the Appropriations chair (a bot), at the status quo. Use it when the clock is running and no student has filed one.</p>
         <div class="row" style="flex-wrap:nowrap"><select id="lcr-cycles" style="width:130px" aria-label="CR length"><option value="1">1 cycle</option><option value="2">2 cycles</option><option value="3">3 cycles</option></select><button class="btn" id="lcr-file" type="button">File CR</button></div>
         <div id="funding-log" class="muted" style="margin-top:10px"></div>
-      </section>
-
-      <section class="card" id="events-panel">
-        <h2>Events</h2>
-        <p class="muted">Deal one national and one targeted card that haven't been used and fit the moment, or release any card yourself. Targeted cards always hit at least one student.</p>
-        <div class="row"><button class="btn primary" id="deal" type="button">Deal this week's events</button></div>
-        <div id="deck" style="margin-top:12px;max-height:520px;overflow:auto"></div>
-        <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">Write your own event</summary>
-        <form id="event-form">
-          <label for="ev-title">Title</label><input id="ev-title" type="text" required>
-          <label for="ev-text">Text</label><input id="ev-text" type="text">
-          <label for="ev-targets">Hits (Ctrl or Cmd to pick several; pick none for class-wide news with no score effect)</label>
-          <select id="ev-targets" multiple size="6"></select>
-          <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-            <div><label for="ev-appr">District approval ±</label><input id="ev-appr" type="number" value="0"></div>
-            <div><label for="ev-cap">Capital ±</label><input id="ev-cap" type="number" value="0"></div>
-          </div>
-          <div class="row" style="margin-top:12px"><button class="btn" type="submit">Release</button></div>
-        </form></details>
       </section>
 
       <section class="card">
@@ -133,6 +105,13 @@
     </aside>
 
     <div class="main">
+      <section class="card" id="vote-panel"></section>
+      <section class="card" id="speech-panel">
+        <h2>Speaker queue</h2>
+        <p class="muted">Students who asked to speak, in the order they asked. Call on them, then score the speech: 1 = no effect · 3 = solid · 5 = moved the room.</p>
+        <div id="speech-queue"></div>
+        <div id="speech-recent" class="muted" style="margin-top:8px"></div>
+      </section>
       <section class="card">
         <div class="between"><h2>Bills</h2><span class="muted">Score each new bill before markup</span></div>
         <div class="scroll"><table id="bills"></table></div>
@@ -141,6 +120,24 @@
         <div class="between"><h2>Whip count <span class="muted" style="font-size:13px;font-weight:400">only you see this</span></h2>
           <select id="whip-bill" aria-label="Bill to whip" style="width:auto;min-width:280px"></select></div>
         <div id="whip-body" style="margin-top:10px"></div>
+      </section>
+      <section class="card" id="events-panel">
+        <h2>Events</h2>
+        <p class="muted">Deal one national and one targeted card that haven't been used and fit the moment, or release any card yourself. Targeted cards always hit at least one student.</p>
+        <div class="row"><button class="btn primary" id="deal" type="button">Deal this week's events</button></div>
+        <div id="deck" style="margin-top:12px;max-height:520px;overflow:auto"></div>
+        <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">Write your own event</summary>
+        <form id="event-form">
+          <label for="ev-title">Title</label><input id="ev-title" type="text" required>
+          <label for="ev-text">Text</label><input id="ev-text" type="text">
+          <label for="ev-targets">Hits (Ctrl or Cmd to pick several; pick none for class-wide news with no score effect)</label>
+          <select id="ev-targets" multiple size="6"></select>
+          <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+            <div><label for="ev-appr">District approval ±</label><input id="ev-appr" type="number" value="0"></div>
+            <div><label for="ev-cap">Capital ±</label><input id="ev-cap" type="number" value="0"></div>
+          </div>
+          <div class="row" style="margin-top:12px"><button class="btn" type="submit">Release</button></div>
+        </form></details>
       </section>
       <section class="card">
         <div class="between"><h2>Roster</h2><span class="muted" id="roster-count"></span></div>
