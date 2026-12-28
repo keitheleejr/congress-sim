@@ -105,14 +105,15 @@ function renderRest() {
   }
 
   // Events that hit me, newest first
-  const mine = view.events.filter((e) => !e.targets?.length || e.targets.includes(me?.seatId)).slice(-2).reverse();
-  $('events').innerHTML = mine.map((e) => `<div class="card alert" style="margin-bottom:12px"><div class="muted" style="color:var(--warn);font-weight:700;text-transform:uppercase;letter-spacing:.06em">Event · cycle ${e.cycle}</div><h3 style="margin-top:4px">${esc(e.title)}</h3><p style="margin:6px 0 0">${esc(e.text ?? '')}</p></div>`).join('');
+  const mine = view.events.filter((e) => !e.targets?.length || e.targets.includes(me?.seatId)).slice(-3).reverse();
+  $('events').innerHTML = mine.map((e) => `<div class="card alert" style="margin-bottom:12px"><div class="muted" style="color:var(--warn);font-weight:700;text-transform:uppercase;letter-spacing:.06em">Event · cycle ${e.cycle}</div><h3 style="margin-top:4px">${esc(e.title)}</h3><p style="margin:6px 0 0">${esc(e.text ?? '')}</p>${e.private ? '<p class="muted" style="margin:6px 0 0">Only you and your faction see this.</p>' : ''}${e.targets?.includes(me?.seatId) && (e.approval || e.capital) ? `<p class="muted" style="margin:6px 0 0">Your district: ${e.approval ? `approval ${e.approval > 0 ? '+' : ''}${e.approval}` : ''}${e.approval && e.capital ? ' · ' : ''}${e.capital ? `capital ${e.capital > 0 ? '+' : ''}${e.capital}` : ''}</p>` : ''}</div>`).join('');
 
   renderIntro(mySeat);
   renderAmend(mySeat);
   renderSpeech(mySeat);
   renderSpend();
   renderVote(mySeat);
+  renderFunding();
   renderMembers();
   renderScale(me);
   renderBills(mySeat);
@@ -135,6 +136,11 @@ function renderIntro(mySeat) {
     <p class="muted">${bill ? 'Revising clears the score and the cues, so the instructor rescores it and leaders weigh in again.' : `${mineCount} of 2 used this cycle. Say what the bill does; your instructor places it on the left-right scale.`}</p>
     <form id="iform">
       <label for="bt">Title</label><input id="bt" type="text" maxlength="80" required value="${esc(v.title)}">
+      ${bill ? '' : `<label for="bk">Type</label><select id="bk">
+        <option value="regular">Regular bill</option>
+        <option value="cr">Continuing resolution (keeps current funding)</option>
+        <option value="appropriations">Full-year appropriations</option></select>
+      <div id="bkcr" class="hidden"><label for="bcr">Funds the government for</label><select id="bcr"><option value="1">1 cycle</option><option value="2">2 cycles</option><option value="3">3 cycles</option></select></div>`}
       <label for="bc">Committee</label><select id="bc">${Object.entries(COMMITTEE_LABELS).filter(([k]) => k !== 'rules').map(([k, label]) => `<option value="${k}" ${v.committee === k ? 'selected' : ''}>${label}</option>`).join('')}</select>
       <label for="bd">What the bill does <span class="muted" id="bdc"></span></label>
       <textarea id="bd" required style="min-height:160px" placeholder="Who it affects, what it changes, what it costs, how it is paid for.">${esc(v.description ?? '')}</textarea>
@@ -144,6 +150,15 @@ function renderIntro(mySeat) {
       </div>
     </form>`;
   const f = $('iform');
+  if (!bill) {
+    const syncKind = () => {
+      const k = $('bk').value;
+      $('bkcr').classList.toggle('hidden', k !== 'cr');
+      if (k !== 'regular') $('bc').value = 'appropriations';
+      $('bc').disabled = k !== 'regular';
+    };
+    $('bk').onchange = syncKind; syncKind();
+  }
   const count = () => { const n = wordCount($('bd').value); $('bdc').textContent = `(${n} of 500 words)`; $('bdc').style.color = n > 500 ? 'var(--warn)' : ''; };
   $('bd').addEventListener('input', count); count();
   if (bill) $('bcancel').onclick = () => { editing = null; document.activeElement?.blur(); renderIntro(mySeat); };
@@ -151,6 +166,7 @@ function renderIntro(mySeat) {
     e.preventDefault();
     if (wordCount($('bd').value) > 500) return toast('Keep the description to 500 words', true);
     const data = { title: $('bt').value, committee: $('bc').value, description: $('bd').value };
+    if (!bill) { data.kind = $('bk').value; data.crCycles = +$('bcr').value; }
     if (bill) { const id = editing; editing = null; act({ type: 'edit-bill', billId: id, bill: data }, 'Bill revised'); }
     else act({ type: 'introduce', bill: data }, 'Bill introduced');
   });
@@ -324,6 +340,18 @@ function renderMembers() {
   }));
 }
 
+function renderFunding() {
+  const card = $('funding-card');
+  const f = view.funding ?? {};
+  if (f.status === 'shutdown') {
+    card.className = 'card alert';
+    card.innerHTML = `<h2>The government is shut down</h2><p style="margin:6px 0 0">${f.shutdownSessions ? `Shutdown sessions so far: <b>${f.shutdownSessions}</b>. ` : 'Funding lapsed at the end of the floor session. '}Every session it lasts costs every member approval (the majority more) and drags down public approval. A continuing resolution or full-year appropriations bill that becomes law reopens the government.</p>`;
+  } else if (f.deadlineCycle !== null && f.deadlineCycle !== undefined) {
+    card.className = 'card notice';
+    card.innerHTML = `<h2>Funding deadline</h2><p style="margin:6px 0 0">Government funding runs out after the <b>cycle ${f.deadlineCycle}</b> floor session${f.deadlineCycle === view.cycle ? ' (this cycle)' : ''}. Pass a continuing resolution or full-year appropriations bill to avoid a shutdown.</p>`;
+  } else card.className = 'card hidden';
+}
+
 function renderScale(me) {
   const live = view.bills.filter((b) => b.cycle === view.cycle && b.position !== null && !['tabled', 'died', 'withdrawn'].includes(b.stage));
   const marks = live.map((b, i) => ({ label: b.num, p: b.position, color: '#3E6FB0', below: i % 2 === 0 }));
@@ -364,7 +392,7 @@ function renderBills(mySeat) {
   const cueKind = view.rules.cueSource === 'leader' ? 'leader' : 'chair';
   $('bills').innerHTML = `<thead><tr><th>Bill</th><th>Committee</th><th>Stage</th><th>Position</th><th>${cueKind === 'leader' ? 'Party leaders' : 'Chair / ranking member'}</th></tr></thead><tbody>
     ${bills.map((b) => `<tr>
-      <td><div style="font-weight:600">${esc(b.num)} ${esc(b.title)}</div><div class="muted">Sponsor: ${esc(seatName(b.sponsor))} · cycle ${b.cycle}</div>${b.description ? `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">What it does</summary><p style="margin:6px 0 0;white-space:pre-line;font-size:14px">${esc(b.description)}</p></details>` : ''}${(() => {
+      <td><div style="font-weight:600">${esc(b.num)} ${esc(b.title)}${b.kind === 'cr' ? ` <span class="pill">CR · ${b.crCycles} cycle${b.crCycles > 1 ? 's' : ''}</span>` : b.kind === 'appropriations' ? ' <span class="pill">Full-year funding</span>' : ''}</div><div class="muted">Sponsor: ${esc(seatName(b.sponsor))} · cycle ${b.cycle}</div>${b.description ? `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">What it does</summary><p style="margin:6px 0 0;white-space:pre-line;font-size:14px">${esc(b.description)}</p></details>` : ''}${(() => {
         const sts = (view.speeches ?? []).filter((x) => x.billId === b.id && x.text);
         return sts.length ? `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">Statements (${sts.length})</summary>${sts.map((x) => `<p style="margin:6px 0 0;font-size:14px"><b>${esc(seatName(x.seatId))}</b>, ${x.stance > 0 ? 'for' : 'against'}: ${esc(x.text)}</p>`).join('')}</details>` : '';
       })()}${sponsorControls(b, mySeat)}${cueControls(b, mySeat)}${ruleControls(b, mySeat)}${bypassControls(b, mySeat)}</td>

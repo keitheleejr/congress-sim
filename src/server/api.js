@@ -11,6 +11,7 @@
 //   ballots/<vote>/<seat>   one ballot per student per vote (no write contention)
 
 import * as G from '../game/game.js';
+import * as D from '../game/events.js';
 import { REFORMS } from '../engine/engine.js';
 
 const json = (data, status = 200) =>
@@ -92,8 +93,8 @@ export async function handle(req, { store, env, now = Date.now() }) {
         switch (body.type) {
           case 'weights': return G.setWeights(state, seatId, body.weights);
           // Students describe bills and amendments; only the instructor sets positions.
-          case 'introduce': return G.introduceBill(state, seatId, { ...body.bill, position: null }, now);
-          case 'edit-bill': return G.editBill(state, seatId, body.billId, { ...(body.bill ?? {}), position: null }, now);
+          case 'introduce': return G.introduceBill(state, seatId, { title: body.bill?.title, committee: body.bill?.committee, description: body.bill?.description, kind: body.bill?.kind, crCycles: body.bill?.crCycles, position: null }, now);
+          case 'edit-bill': return G.editBill(state, seatId, body.billId, { title: body.bill?.title, committee: body.bill?.committee, description: body.bill?.description, position: null }, now);
           case 'withdraw-bill': return G.withdrawBill(state, seatId, body.billId, now);
           case 'amend': return G.offerAmendment(state, seatId, body.billId, { note: body.note }, now);
           case 'withdraw-amendment': return G.withdrawAmendment(state, seatId, body.amendmentId);
@@ -128,6 +129,10 @@ export async function handle(req, { store, env, now = Date.now() }) {
       if (req.method === 'GET' && sub === 'state') {
         const { value } = await loadGame(store);
         return json({ ...value, bills: value.bills.map((b) => ({ ...b, effectiveCues: G.effectiveCues(value, b) })), reforms: Object.fromEntries(Object.entries(REFORMS).map(([k, r]) => [k, r.label])) });
+      }
+      if (req.method === 'GET' && sub === 'deck') {
+        const { value } = await loadGame(store);
+        return json(D.deckStatus(value));
       }
       if (req.method === 'GET' && sub === 'whip') {
         const { value } = await loadGame(store);
@@ -168,6 +173,24 @@ export async function handle(req, { store, env, now = Date.now() }) {
             case 'rule': return G.setRule(state, 'instructor', body.billId, body.rule);
             case 'score': return G.scoreBill(state, body.billId, body.position, now);
             case 'score-speech': return G.scoreSpeech(state, body, now);
+            case 'release-card': {
+              const card = D.deckCard(body.cardId);
+              if (!card) throw new G.GameError('No such card');
+              return G.releaseEvent(state, D.cardToEvent(state, card), now);
+            }
+            case 'deal': {
+              const cards = D.dealCards(state);
+              if (!cards.length) throw new G.GameError('The deck has no unused cards that fit right now');
+              let next = state;
+              for (const c of cards) next = G.releaseEvent(next, D.cardToEvent(next, c), now);
+              return next;
+            }
+            case 'funding-deadline': return G.setFundingDeadline(state, body.cycle, now);
+            case 'introduce': {
+              // Instructor files a bill for a bot (for example, a leadership CR from the Appropriations chair).
+              const sponsor = body.sponsor ?? state.seats.find((s) => s.role === 'chair-appropriations')?.id;
+              return G.introduceBill(state, sponsor, { ...body.bill, force: true }, now);
+            }
             case 'cue-override': return G.overrideCue(state, body.billId, body.kind, body.party, body.cue);
             case 'autopilot': return G.setAutopilot(state, body.seatId, body.on);
             case 'add-student': return G.addStudent(state, body.name, now);

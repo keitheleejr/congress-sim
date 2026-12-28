@@ -59,6 +59,8 @@ function render() {
   renderVotePanel();
   renderSpeeches();
   renderWhip();
+  renderFunding();
+  renderDeck();
   renderRoster();
   renderBills();
 
@@ -109,6 +111,44 @@ function fillSeatChoices() {
   const party = POSTS.maj.includes(role) ? state.majorityParty : state.majorityParty === 'R' ? 'D' : 'R';
   const seats = state.seats.filter((s) => s.party === party).sort((a, b) => (b.studentId ? 1 : 0) - (a.studentId ? 1 : 0) || Math.abs(b.lean) - Math.abs(a.lean));
   $('ar-seat').innerHTML = seats.map((s) => `<option value="${s.id}">${esc(seatLabel(s))}${s.role ? ` · ${esc(roleLabel(s.role))}` : ''}</option>`).join('');
+}
+
+function renderFunding() {
+  const f = state.funding ?? { status: 'funded', deadlineCycle: null, shutdownSessions: 0, log: [] };
+  $('funding-status').innerHTML = f.status === 'shutdown'
+    ? `<b style="color:var(--warn)">Government shut down</b> · ${f.shutdownSessions} session(s) so far. Each session: majority −2, minority −1 approval, public −2.`
+    : f.deadlineCycle !== null && f.deadlineCycle !== undefined
+      ? `<b>Funded</b> through the cycle ${f.deadlineCycle} floor session.`
+      : '<b>Funded</b> · no deadline set.';
+  if (!inUse($('funding-panel'))) $('fund-cycle').value = f.deadlineCycle ?? state.cycle;
+  $('funding-log').innerHTML = (f.log ?? []).slice(-4).reverse().map((l) => `Cycle ${l.cycle}: ${esc(l.text)}`).join('<br>');
+}
+
+let deckCache = null;
+async function renderDeck() {
+  const box = $('deck');
+  try { deckCache = await api('admin/deck', { key }); } catch (err) { box.textContent = err.message; return; }
+  const keep = box.scrollTop;
+  const effect = (c) => [
+    c.approval ? `approval ${c.approval > 0 ? '+' : ''}${c.approval}` : '',
+    c.capital ? `capital +${c.capital}` : '',
+    c.publicApproval ? `public ${c.publicApproval}` : '',
+    c.partyApproval?.majority ? `majority ${c.partyApproval.majority}` : '',
+    c.pressure ? `${c.pressure.amount > 0 ? 'push for' : 'push against'} ${c.pressure.kind === 'funding' ? 'funding bills' : COMMITTEE_LABELS[c.pressure.committee] + ' bills'}${c.pressure.onTargets ? ' (hit members)' : ''}` : '',
+    c.statusQuo ? `${COMMITTEE_LABELS[c.statusQuo.committee]} status quo ${c.statusQuo.shift > 0 ? '+' : ''}${c.statusQuo.shift}` : '',
+  ].filter(Boolean).join(' · ');
+  const hits = (c) => ({ all: 'everyone', random: `${c.target.count} random seats`, lean: `${c.target.party}+${c.target.min} districts`, frontliners: 'swing seats', hardliners: 'majority hardliners', committee: COMMITTEE_LABELS[c.target.committee] }[c.target.type]);
+  box.innerHTML = ['national', 'targeted'].map((scope) => `<h3 style="margin:10px 0 4px">${scope === 'national' ? 'National' : 'Targeted'}</h3>` + deckCache.filter((c) => c.scope === scope).map((c) => `
+    <div style="border-top:1px solid var(--line-soft);padding:8px 0;${c.used ? 'opacity:.5' : ''}">
+      <div class="between"><b style="font-size:14px">${esc(c.title)}</b>
+        ${c.used ? '<span class="muted">used</span>' : `<button class="btn small" type="button" data-card="${c.id}" ${c.eligible ? '' : 'disabled title="Needs a funding deadline or shutdown"'}>Release</button>`}</div>
+      <div class="muted">Hits ${hits(c)}${effect(c) ? ` · ${effect(c)}` : ''}${c.private ? ' · private' : ''}${c.when && c.when !== 'any' ? ` · only ${c.when === 'deadline' ? 'with a deadline' : 'during a shutdown'}` : ''}</div>
+    </div>`).join('')).join('');
+  box.scrollTop = keep;
+  box.querySelectorAll('[data-card]').forEach((b) => (b.onclick = () => {
+    const c = deckCache.find((x) => x.id === b.dataset.card);
+    if (confirm(`Release "${c.title}"?`)) admin({ type: 'release-card', cardId: c.id }, 'Event released');
+  }));
 }
 
 let whipBill = null;
@@ -299,7 +339,7 @@ function renderBills() {
   };
   t.innerHTML = `<thead><tr><th>Bill</th><th>Committee</th><th>Stage</th><th>Position</th><th>${kind === 'leader' ? 'Party leader cues' : 'Chair / ranking cues'}</th></tr></thead><tbody>
     ${[...state.bills].reverse().map((b) => `<tr>
-      <td><b>${esc(b.num)}</b> ${esc(b.title)}<div class="muted">${esc(stud(b.sponsor))} · cycle ${b.cycle}</div>
+      <td><b>${esc(b.num)}</b> ${esc(b.title)}${b.kind === 'cr' ? ` <span class="pill">CR · ${b.crCycles}</span>` : b.kind === 'appropriations' ? ' <span class="pill">Full-year</span>' : ''}<div class="muted">${esc(stud(b.sponsor))} · cycle ${b.cycle}</div>
         ${b.description ? `<details ${b.position === null ? 'open' : ''} style="margin-top:4px"><summary class="muted" style="cursor:pointer">What it does</summary><p style="margin:6px 0 0;white-space:pre-line;font-size:14px">${esc(b.description)}</p></details>` : ''}
         ${b.stage === 'reported' ? `<div class="row" style="margin-top:6px">${['open', 'structured', 'closed'].map((r) => `<button class="btn small" data-rule="${r}" data-bill="${b.id}" type="button">${r} rule</button>`).join('')}</div>` : ''}
       </td>
@@ -344,6 +384,14 @@ $('ar-go').onclick = () => {
   const post = $('ar-post').selectedOptions[0]?.textContent.split(' — ')[0];
   const who = $('ar-seat').selectedOptions[0]?.textContent.split(' · ')[0];
   if (confirm(`Make ${who} the ${post}?`)) admin({ type: 'assign-role', seatId: $('ar-seat').value, role: $('ar-post').value }, 'Post assigned');
+};
+$('deal').onclick = () => { if (confirm('Deal one national and one targeted event now?')) admin({ type: 'deal' }, 'Events dealt'); };
+$('fund-set').onclick = () => admin({ type: 'funding-deadline', cycle: +$('fund-cycle').value }, 'Deadline set');
+$('fund-clear').onclick = () => admin({ type: 'funding-deadline', cycle: null }, 'Deadline cleared');
+$('lcr-file').onclick = () => {
+  const n = +$('lcr-cycles').value;
+  if (confirm(`File a ${n}-cycle continuing resolution from the Appropriations chair?`))
+    admin({ type: 'introduce', bill: { title: `Continuing Appropriations Act (${n} cycle${n > 1 ? 's' : ''})`, committee: 'appropriations', kind: 'cr', crCycles: n, description: `Keeps the government funded at current levels for ${n} cycle${n > 1 ? 's' : ''}. Offered by the Appropriations chair at the request of leadership.` } }, 'CR filed');
 };
 $('midterm').onclick = () => {
   if (confirm('Hold the midterm now? Seats may change hands, and defeated students lose their seats.')) admin({ type: 'midterm', swingToMajority: +$('swing').value }, 'Midterm held');

@@ -25,6 +25,16 @@ async function refresh() {
     verdict.textContent = `${last.result.passed ? 'Passed' : 'Failed'} ${last.result.yes}–${last.result.no}`;
   } else verdict.className = 'verdict hidden';
 
+  const f = v.funding ?? {};
+  const sd = $('shutdown');
+  if (f.status === 'shutdown') { sd.className = 'verdict'; sd.textContent = f.shutdownSessions ? `Government shutdown · session ${f.shutdownSessions}` : 'The government is shut down'; }
+  else if (f.deadlineCycle !== null && f.deadlineCycle !== undefined && f.deadlineCycle <= v.cycle) { sd.className = 'verdict'; sd.style.background = '#8A5A00'; sd.textContent = 'Funding runs out after this floor session'; }
+  else sd.className = 'verdict hidden';
+  if (f.status === 'shutdown') sd.style.background = '#7A2E0B';
+  const news = [...v.events].reverse().find((e) => !e.private && !e.targets?.length) ?? [...v.events].reverse().find((e) => !e.private);
+  $('news').classList.toggle('hidden', !news);
+  if (news) { $('news-title').textContent = news.title; $('news-text').textContent = news.text ?? ''; }
+
   // Order seats left to right by position (ideology once visible, else district lean).
   const pos = (s) => s.ideology ?? (s.lean / 40 + (s.party === 'R' ? 0.25 : -0.25));
   const seats = [...v.seats].sort((a, b) => pos(a) - pos(b));

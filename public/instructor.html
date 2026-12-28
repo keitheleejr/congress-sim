@@ -74,8 +74,23 @@
         <div id="adopted" class="muted" style="margin-top:10px"></div>
       </section>
 
-      <section class="card">
-        <h2>Release an event</h2>
+      <section class="card" id="funding-panel">
+        <h2>Government funding</h2>
+        <p id="funding-status" style="margin:6px 0 0"></p>
+        <label for="fund-cycle">Funding runs out after the floor session of cycle</label>
+        <div class="row" style="flex-wrap:nowrap"><input id="fund-cycle" type="number" min="1" style="width:100px"><button class="btn" id="fund-set" type="button">Set deadline</button><button class="btn" id="fund-clear" type="button">Clear</button></div>
+        <h3 style="margin-top:14px">File a leadership CR</h3>
+        <p class="muted">Files a continuing resolution from the Appropriations chair (a bot), at the status quo. Use it when the clock is running and no student has filed one.</p>
+        <div class="row" style="flex-wrap:nowrap"><select id="lcr-cycles" style="width:130px" aria-label="CR length"><option value="1">1 cycle</option><option value="2">2 cycles</option><option value="3">3 cycles</option></select><button class="btn" id="lcr-file" type="button">File CR</button></div>
+        <div id="funding-log" class="muted" style="margin-top:10px"></div>
+      </section>
+
+      <section class="card" id="events-panel">
+        <h2>Events</h2>
+        <p class="muted">Deal one national and one targeted card that haven't been used and fit the moment, or release any card yourself. Targeted cards always hit at least one student.</p>
+        <div class="row"><button class="btn primary" id="deal" type="button">Deal this week's events</button></div>
+        <div id="deck" style="margin-top:12px;max-height:520px;overflow:auto"></div>
+        <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">Write your own event</summary>
         <form id="event-form">
           <label for="ev-title">Title</label><input id="ev-title" type="text" required>
           <label for="ev-text">Text</label><input id="ev-text" type="text">
@@ -87,7 +102,7 @@
             <div><label for="ev-pub">Public ±</label><input id="ev-pub" type="number" value="0"></div>
           </div>
           <div class="row" style="margin-top:12px"><button class="btn" type="submit">Release</button></div>
-        </form>
+        </form></details>
       </section>
 
       <section class="card">

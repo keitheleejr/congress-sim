@@ -74,6 +74,8 @@ export function newGame({ seed = 2027, roster = [], settings = {}, districts, no
     deals: [],
     amendments: [], // offered by students; the instructor opens votes on them
     speeches: [], // committee and floor speeches the instructor scores
+    pressures: [], // temporary pushes from events on bills in a committee (see releaseEvent)
+    funding: { status: 'funded', deadlineCycle: null, shutdownSessions: 0, log: [] },
     events: [],
     history: [{ cycle: 0, centralization: centralizationIndex([]), billsPassed: 0, publicApproval: 45 }],
     publicApproval: 45,
@@ -170,6 +172,7 @@ export function setWeights(state0, seatId, weights) {
 export function advancePhase(state0, now = 0) {
   const state = clone(state0);
   if (state.votes.some((v) => v.status === 'open')) throw new GameError('Close the open vote first');
+  checkFunding(state, state.phase, now);
   if (state.phase === 'setup') {
     state.phase = 'introduction';
   } else if (state.phase === 'outcomes') {
@@ -193,6 +196,7 @@ function endCycle(state) {
 
 // ---------- Bills ----------
 
+export const BILL_KINDS = { regular: 'Bill', cr: 'Continuing resolution', appropriations: 'Full-year appropriations' };
 export const DESCRIPTION_WORDS = 500;
 export const AMENDMENT_CHARS = 140;
 const wordCount = (t) => (String(t ?? '').trim().match(/\S+/g) ?? []).length;
@@ -205,18 +209,21 @@ const toPosition = (x) => {
 
 // Students write what a bill does; the instructor places it on the scale (scoreBill).
 // position is accepted here only from trusted callers (tests, instructor tools).
-export function introduceBill(state0, seatId, { title, committee, description = '', position = null, projects = [] }, now = 0) {
+export function introduceBill(state0, seatId, { title, committee, description = '', position = null, projects = [], kind = 'regular', crCycles = 1, force = false }, now = 0) {
   const state = clone(state0);
-  if (state.phase !== 'introduction') throw new GameError('Bills can be introduced only in Session 1');
+  if (!force && state.phase !== 'introduction') throw new GameError('Bills can be introduced only in Session 1');
   const seat = seatOf(state, seatId);
   if (!COMMITTEES[committee]) throw new GameError('Pick Appropriations, Agriculture or Foreign Affairs');
+  if (!BILL_KINDS[kind]) throw new GameError('Unknown kind of bill');
+  if (kind !== 'regular') committee = 'appropriations'; // funding bills always go to Appropriations
   const mine = state.bills.filter((b) => b.sponsor === seatId && b.cycle === state.cycle && b.stage !== 'withdrawn').length;
-  if (mine >= BILLS_PER_MEMBER_PER_CYCLE) throw new GameError(`Limit is ${BILLS_PER_MEMBER_PER_CYCLE} bills per cycle`);
+  if (!force && mine >= BILLS_PER_MEMBER_PER_CYCLE) throw new GameError(`Limit is ${BILLS_PER_MEMBER_PER_CYCLE} bills per cycle`);
   const t = String(title ?? '').trim().slice(0, 80);
   if (!t) throw new GameError('Give the bill a title');
   const desc = String(description ?? '').trim().slice(0, 5000);
   if (wordCount(desc) > DESCRIPTION_WORDS) throw new GameError(`Keep the description to ${DESCRIPTION_WORDS} words`);
-  const pos = toPosition(position);
+  // A continuing resolution keeps current funding, so it sits at the status quo by design.
+  const pos = kind === 'cr' && position === null ? (state.settings.statusQuo?.appropriations ?? 0) : toPosition(position);
   const num = state.bills.length + 1;
   const bill = {
     id: `HR${num}`,
@@ -227,6 +234,8 @@ export function introduceBill(state0, seatId, { title, committee, description = 
     committee,
     cycle: state.cycle,
     position: pos, // null until the instructor scores it
+    kind, // 'regular' | 'cr' (continuing resolution) | 'appropriations' (full-year spending)
+    crCycles: kind === 'cr' ? Math.max(1, Math.min(3, Math.floor(Number(crCycles) || 1))) : null,
     statusQuo: state.settings.statusQuo?.[committee] ?? 0,
     stage: 'committee',
     rule: null,
@@ -266,7 +275,9 @@ export function editBill(state0, seatId, billId, { title, committee, description
     bill.description = d;
   }
   // A revised bill needs a fresh score (unless a trusted caller sets one) and fresh cues.
-  bill.position = toPosition(position);
+  // A CR stays at the status quo; funding bills stay in Appropriations.
+  if (bill.kind && bill.kind !== 'regular') bill.committee = 'appropriations';
+  bill.position = bill.kind === 'cr' && (position === null || position === undefined) ? (state.settings.statusQuo?.appropriations ?? 0) : toPosition(position);
   bill.cues = { chair: {}, leader: {} };
   delete state.favors[billId];
   bill.history.push({ cycle: state.cycle, text: 'Revised by sponsor' });
@@ -373,6 +384,8 @@ function partyMedian(state, party) {
 }
 function autoCue(ref, bill) {
   const gain = Math.abs((bill.statusQuo ?? 0) - ref) - Math.abs(bill.position - ref);
+  // Leaders want the government funded: they back a funding bill unless it moves policy away from them.
+  if (bill.kind === 'cr' || bill.kind === 'appropriations') return gain >= -AUTO_BAND ? 1 : -1;
   return gain > AUTO_BAND ? 1 : gain < -AUTO_BAND ? -1 : 0;
 }
 export function effectiveCues(state, bill, { forAmendment = false } = {}) {
@@ -624,7 +637,8 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
   const favors = state.favors[bill.id] ?? {};
   // Speeches argue for or against the bill, so they count on the bill's own votes, not amendments.
   const speech = vote.kind === 'amendment' ? {} : speechNudges(state, bill.id, vote.members ? 'committee' : 'floor');
-  const ctx = ctxFor(state, { voteId: vote.id, favors, speech });
+  const pressure = pressureOn(state, bill);
+  const ctx = ctxFor(state, { voteId: vote.id, favors, speech, pressure });
   const base = vote.kind === 'amendment'
     ? { ...bill, position: vote.amendment.position, statusQuo: bill.position } // amendment vs the bill as it stands
     : bill;
@@ -699,7 +713,62 @@ function resolveSenateAndPresident(state, bill) {
 function enactLaw(state, bill) {
   bump(state, bill.sponsor, 'policy', 20);
   bump(state, bill.sponsor, 'influence', 5);
-  state.settings.statusQuo = { ...(state.settings.statusQuo ?? {}), [bill.committee]: bill.position };
+  // A CR keeps current funding; everything else moves the committee's status quo.
+  if (bill.kind !== 'cr') state.settings.statusQuo = { ...(state.settings.statusQuo ?? {}), [bill.committee]: bill.position };
+  if (bill.kind === 'cr' || bill.kind === 'appropriations') fundGovernment(state, bill);
+}
+
+// ---------- Funding and shutdowns ----------
+
+function fundGovernment(state, bill) {
+  const f = (state.funding ??= { status: 'funded', deadlineCycle: null, shutdownSessions: 0, log: [] });
+  const wasShut = f.status === 'shutdown';
+  f.status = 'funded';
+  if (bill.kind === 'cr') {
+    f.deadlineCycle = state.cycle + bill.crCycles;
+    f.log.push({ cycle: state.cycle, text: `${bill.num} (CR) funds the government through cycle ${f.deadlineCycle}` });
+  } else {
+    f.deadlineCycle = null;
+    f.log.push({ cycle: state.cycle, text: `${bill.num} funds the government for the full year` });
+  }
+  if (wasShut) f.log.push({ cycle: state.cycle, text: `Shutdown ends after ${f.shutdownSessions} session(s)` });
+  f.shutdownSessions = 0;
+}
+
+// Funding runs out at the end of the given cycle's floor session.
+export function setFundingDeadline(state0, cycle, now = 0) {
+  const state = clone(state0);
+  const c = cycle === null || cycle === '' ? null : Math.floor(Number(cycle));
+  if (c !== null && (Number.isNaN(c) || c < state.cycle)) throw new GameError('Pick this cycle or a later one');
+  state.funding ??= { status: 'funded', deadlineCycle: null, shutdownSessions: 0, log: [] };
+  state.funding.deadlineCycle = c;
+  state.funding.log.push({ cycle: state.cycle, text: c === null ? 'Funding deadline cleared' : `Funding runs out after the cycle ${c} floor session` });
+  log(state, now, c === null ? 'Funding deadline cleared' : `Funding deadline set: end of cycle ${c} floor session`);
+  return state;
+}
+
+export const SHUTDOWN_PENALTY = { majority: 2, minority: 1, publicApproval: 2 };
+
+// Called on every phase change: start a shutdown when the deadline passes, and charge
+// every member (the majority more) for each session the government stays closed.
+function checkFunding(state, leavingPhase, now) {
+  const f = state.funding;
+  if (!f) return;
+  if (f.status === 'funded' && f.deadlineCycle !== null && leavingPhase === 'floor' && state.cycle >= f.deadlineCycle) {
+    f.status = 'shutdown';
+    f.shutdownSessions = 0;
+    f.log.push({ cycle: state.cycle, text: 'Funding lapsed: the government is shut down' });
+    log(state, now, 'Funding lapsed: government shutdown begins');
+    return;
+  }
+  if (f.status === 'shutdown') {
+    f.shutdownSessions += 1;
+    for (const seat of state.seats) {
+      const hit = seat.party === state.majorityParty ? SHUTDOWN_PENALTY.majority : SHUTDOWN_PENALTY.minority;
+      seat.approval = clamp(seat.approval - hit, 0, 100);
+    }
+    state.publicApproval = clamp(state.publicApproval - SHUTDOWN_PENALTY.publicApproval, 0, 100);
+  }
 }
 
 function creditLeaders(state, bill, tally) {
@@ -747,6 +816,9 @@ export function adoptReform(state0, reformId, now = 0) {
 }
 
 // card: { title, text, targets: [seatId], approval?: n, capital?: n, publicApproval?: n }
+// card: { title, text, targets: [seatId], approval?, capital?, publicApproval?,
+//         partyApproval?: { majority?, minority? }, pressure?: { committee?, kind?, amount },
+//         statusQuo?: { committee, shift }, private?, prompt?, deckId? }
 export function releaseEvent(state0, card, now = 0) {
   const state = clone(state0);
   for (const id of card.targets ?? []) {
@@ -754,10 +826,63 @@ export function releaseEvent(state0, card, now = 0) {
     if (card.approval) seat.approval = clamp(seat.approval + card.approval, 0, 100);
     if (card.capital) state.capital[id] += card.capital;
   }
+  if (card.partyApproval) {
+    for (const seat of state.seats) {
+      const d = seat.party === state.majorityParty ? card.partyApproval.majority : card.partyApproval.minority;
+      if (d) seat.approval = clamp(seat.approval + d, 0, 100);
+    }
+  }
   if (card.publicApproval) state.publicApproval = clamp(state.publicApproval + card.publicApproval, 0, 100);
+  if (card.statusQuo && COMMITTEES[card.statusQuo.committee]) {
+    const cur = state.settings.statusQuo?.[card.statusQuo.committee] ?? 0;
+    state.settings.statusQuo = { ...(state.settings.statusQuo ?? {}), [card.statusQuo.committee]: clamp(Math.round((cur + card.statusQuo.shift) * 100) / 100, -1, 1) };
+    for (const b of state.bills) if (b.committee === card.statusQuo.committee && b.cycle === state.cycle && ['committee', 'reported', 'floor'].includes(b.stage)) b.statusQuo = state.settings.statusQuo[card.statusQuo.committee];
+  }
+  if (card.pressure?.amount) {
+    state.pressures ??= [];
+    // Pressure lasts through the end of this cycle. With targets, only those bots feel it.
+    state.pressures.push({
+      cycle: state.cycle, committee: card.pressure.committee ?? null, kind: card.pressure.kind ?? null,
+      amount: card.pressure.amount, targets: card.pressure.onTargets ? card.targets ?? [] : null, title: card.title,
+      // A demand is met once a bill moves this far toward the majority's side of the status quo.
+      satisfiedBy: card.pressure.satisfiedBy ?? null, side: state.majorityParty === 'R' ? 1 : -1,
+    });
+  }
   state.events.push({ ...card, cycle: state.cycle, at: now });
+  if (card.deckId) (state.usedCards ??= []).push(card.deckId);
   log(state, now, `Event: ${card.title}`);
   return state;
+}
+
+// On a funding bill, voting no means risking a shutdown, not keeping current policy. Bots
+// dislike that: mildly early on, more as the deadline arrives, most during a shutdown.
+// The most ideological members (the hardliners) care least.
+export const SHUTDOWN_AVERSION = { early: 0.05, deadline: 0.15, shutdown: 0.25 };
+function shutdownAversion(state, bill) {
+  if (bill.kind !== 'cr' && bill.kind !== 'appropriations') return 0;
+  const f = state.funding ?? {};
+  if (f.status === 'shutdown') return SHUTDOWN_AVERSION.shutdown;
+  if (f.deadlineCycle !== null && f.deadlineCycle !== undefined && f.deadlineCycle <= state.cycle) return SHUTDOWN_AVERSION.deadline;
+  return SHUTDOWN_AVERSION.early;
+}
+
+// Per-seat utility push from this cycle's events on one bill (bots only; students decide for themselves).
+export function pressureOn(state, bill) {
+  const out = {};
+  const aversion = shutdownAversion(state, bill);
+  if (aversion) for (const seat of state.seats) if (seat.controller !== 'student') out[seat.id] = aversion * (1 - 0.6 * Math.abs(seat.ideology));
+  const list = (state.pressures ?? []).filter((p) => p.cycle === state.cycle
+    && (!p.committee || p.committee === bill.committee)
+    && (!p.kind || p.kind === bill.kind || (p.kind === 'funding' && ['cr', 'appropriations'].includes(bill.kind)))
+    && !(p.satisfiedBy && p.side * (bill.position - (bill.statusQuo ?? 0)) >= p.satisfiedBy - 1e-9));
+  if (!list.length) return out;
+  for (const seat of state.seats) {
+    if (seat.controller === 'student') continue;
+    let t = 0;
+    for (const p of list) if (!p.targets || p.targets.includes(seat.id)) t += p.amount;
+    if (t) out[seat.id] = (out[seat.id] ?? 0) + clamp(t, -1, 1);
+  }
+  return out;
 }
 
 export function holdMidterm(state0, { swingToMajority = -2 } = {}, now = 0) {
@@ -912,6 +1037,7 @@ export function viewFor(state, seatId) {
     events: state.events.filter((e) => !e.private || (seatId && e.targets?.includes(seatId))),
     deals: state.deals,
     amendments: state.amendments ?? [],
+    funding: state.funding ?? { status: 'funded', deadlineCycle: null, shutdownSessions: 0, log: [] },
     // Statement text is public; scores are shown only to their authors.
     speeches: (state.speeches ?? []).map((x) => (x.seatId === seatId ? x : { ...x, quality: null })),
     me: me ? {
@@ -944,7 +1070,7 @@ export function whipCount(state, billId) {
   if (bill.position === null || bill.position === undefined) return { billId, unscored: true };
   const inCommittee = bill.stage === 'committee';
   const cued = { ...bill, cues: effectiveCues(state, bill) };
-  const ctx = ctxFor(state, { favors: state.favors[billId] ?? {}, speech: speechNudges(state, billId, inCommittee ? 'committee' : 'floor'), ...(inCommittee ? { rules: { ...state.rules, cueSource: 'chair' } } : {}) });
+  const ctx = ctxFor(state, { favors: state.favors[billId] ?? {}, speech: speechNudges(state, billId, inCommittee ? 'committee' : 'floor'), pressure: pressureOn(state, bill), ...(inCommittee ? { rules: { ...state.rules, cueSource: 'chair' } } : {}) });
   const pool = inCommittee ? state.seats.filter((s) => s.committees.includes(bill.committee)) : state.seats;
   const members = pool.map((seat) => {
     const base = { id: seat.id, districtName: seat.districtName, party: seat.party, lean: seat.lean, price: seat.price };

@@ -261,9 +261,10 @@ export function voteUtility(seat, bill, ctx) {
   const shockRand = mulberry32(hashString(`${ctx.voteId ?? bill.id}:${seat.id}`));
   const shock = (shockRand() * 2 - 1) * s.shock;
   const speech = ctx.speech?.[seat.id] ?? 0; // persuasion from scored speeches (see speechEffects)
-  const uYes = -Math.abs(b - x) + seat.loyalty * cue + favors + project + speech - seat.vulnerability * s.districtWeight * districtRisk + shock;
+  const pressure = ctx.pressure?.[seat.id] ?? 0; // pressure from events (public outcry, demands)
+  const uYes = -Math.abs(b - x) + seat.loyalty * cue + favors + project + speech + pressure - seat.vulnerability * s.districtWeight * districtRisk + shock;
   const uNo = -Math.abs(q - x);
-  return { uYes, uNo, terms: { distance: -Math.abs(b - x), cue: seat.loyalty * cue, favors, project, speech, districtRisk: -seat.vulnerability * s.districtWeight * districtRisk, shock, statusQuo: uNo } };
+  return { uYes, uNo, terms: { distance: -Math.abs(b - x), cue: seat.loyalty * cue, favors, project, speech, pressure, districtRisk: -seat.vulnerability * s.districtWeight * districtRisk, shock, statusQuo: uNo } };
 }
 
 export function botVote(seat, bill, ctx) {

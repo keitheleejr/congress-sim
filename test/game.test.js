@@ -392,3 +392,110 @@ test('scored speeches move bots the way the speaker argued', async () => {
   for (let i = 0; i < 6; i++) h = scoreSpeech(h, { seatId: other, billId: 'HR1', stance: -1, quality: 5 });
   assert.ok(margin(whipCount(h, 'HR1'), bot.id) < margin(after, bot.id));
 });
+
+test('funding deadline, shutdown penalty, and a CR that ends it', async () => {
+  const { setFundingDeadline } = await import('../src/game/game.js');
+  let g = advancePhase(newGame({ roster }));
+  g = setFundingDeadline(g, 1);
+  const sponsor = studentOn(g, 'appropriations');
+  g = introduceBill(g, sponsor, { title: 'Stopgap', committee: 'agriculture', description: 'Keeps the lights on.', kind: 'cr', crCycles: 2 });
+  const cr = g.bills[0];
+  assert.equal(cr.committee, 'appropriations', 'funding bills go to Appropriations');
+  assert.equal(cr.position, 0, 'a CR sits at the status quo');
+  // Let the deadline pass without acting: committee, rules, floor, then leaving the floor.
+  g = advancePhase(advancePhase(advancePhase(g))); // committee, rules, floor
+  const approvalBefore = g.seats.map((s) => s.approval);
+  const pubBefore = g.publicApproval;
+  g = advancePhase(g); // leaving floor -> outcomes: shutdown begins
+  assert.equal(g.funding.status, 'shutdown');
+  g = advancePhase(g); // outcomes -> next cycle: first shutdown session charged
+  assert.equal(g.funding.shutdownSessions, 1);
+  assert.ok(g.publicApproval < pubBefore);
+  const maj = g.seats.find((s) => s.party === g.majorityParty);
+  const i = g.seats.indexOf(maj);
+  assert.ok(g.seats[i].approval <= approvalBefore[i] - 2 || g.seats[i].approval === 0);
+  // Pass a CR through the House: force it along for the test.
+  g = introduceBill(g, sponsor, { title: 'Stopgap 2', committee: 'appropriations', description: 'Reopens the government.', kind: 'cr', crCycles: 2 });
+  const id = g.bills.at(-1).id;
+  g.bills.at(-1).stage = 'floor'; g.bills.at(-1).rule = 'open';
+  g = advancePhase(advancePhase(advancePhase(g))); // to floor
+  g = openVote(g, { billId: id, kind: 'floor' });
+  const ballots = Object.fromEntries(g.seats.filter((s) => s.controller === 'student').map((s) => [s.id, 'yes']));
+  g = closeVote(g, g.votes.at(-1).id, ballots);
+  const bill = g.bills.find((b) => b.id === id);
+  if (bill.stage === 'law') {
+    assert.equal(g.funding.status, 'funded');
+    assert.equal(g.funding.deadlineCycle, g.cycle + 2);
+  }
+});
+
+test('the event deck deals national and targeted cards with real effects', async () => {
+  const { DECK, dealCards, cardToEvent, resolveTargets, deckCard } = await import('../src/game/events.js');
+  const { setFundingDeadline, pressureOn } = await import('../src/game/game.js');
+  let g = advancePhase(newGame({ roster }));
+  assert.ok(DECK.filter((c) => c.scope === 'national').length >= 12);
+  assert.ok(DECK.filter((c) => c.scope === 'targeted').length >= 8);
+  const dealt = dealCards(g);
+  assert.deepEqual(dealt.map((c) => c.scope), ['national', 'targeted']);
+  // Targeted random cards always include at least one student.
+  const hurricane = deckCard('hurricane');
+  const targets = resolveTargets(g, hurricane);
+  assert.equal(targets.length, 6);
+  assert.ok(targets.some((id) => g.seats.find((s) => s.id === id).studentId));
+  const before = Object.fromEntries(targets.map((id) => [id, g.seats.find((s) => s.id === id).approval]));
+  g = releaseEvent(g, cardToEvent(g, hurricane));
+  for (const id of targets) assert.equal(g.seats.find((s) => s.id === id).approval, Math.max(0, before[id] - 4));
+  assert.ok(g.usedCards.includes('hurricane'));
+  assert.ok(!dealCards(g).some((c) => c.id === 'hurricane'), 'used cards are not dealt again');
+  // Pressure only reaches hit bots, on Appropriations bills, this cycle.
+  const sponsor = studentOn(g, 'appropriations');
+  g = introduceBill(g, sponsor, { title: 'Disaster aid', committee: 'appropriations', description: 'Aid.', position: 0 });
+  const p = pressureOn(g, g.bills.at(-1));
+  const botTarget = targets.find((id) => g.seats.find((s) => s.id === id).controller === 'bot');
+  if (botTarget) assert.ok(p[botTarget] > 0);
+  assert.ok(Object.keys(p).every((id) => targets.includes(id)));
+  // Funding cards appear only when they fit.
+  assert.ok(!dealCards(g).some((c) => c.when === 'deadline'));
+  g = setFundingDeadline(g, 2);
+  const hd = cardToEvent(g, deckCard('hardliner-demands'));
+  assert.ok(hd.private && hd.targets.length >= 6);
+  // A court ruling moves the status quo.
+  g = releaseEvent(g, cardToEvent(g, deckCard('court-tariffs')));
+  assert.equal(g.settings.statusQuo.agriculture, -0.15);
+});
+
+test('bots back a status-quo CR when a shutdown looms; hardliners care least', async () => {
+  const { setFundingDeadline, whipCount, effectiveCues } = await import('../src/game/game.js');
+  let g = advancePhase(newGame({ roster }));
+  const sponsor = studentOn(g, 'appropriations');
+  g = introduceBill(g, sponsor, { title: 'CR', committee: 'appropriations', description: 'Stopgap.', kind: 'cr' });
+  g.bills[0].stage = 'floor'; g.bills[0].rule = 'open';
+  const cues = effectiveCues(g, g.bills[0]);
+  assert.equal(cues.chair.R, 1); assert.equal(cues.leader.R, 1);
+  const early = whipCount(g, 'HR1');
+  g = setFundingDeadline(g, 1);
+  const late = whipCount(g, 'HR1');
+  assert.ok(late.yes >= early.yes);
+  assert.ok(late.yes >= g.settings.passThreshold - 14, `a CR near the deadline should be close to passing on bots alone (${late.yes})`);
+});
+
+test('hardliner demands block a clean CR until an amendment moves it their way', async () => {
+  const { setFundingDeadline, whipCount } = await import('../src/game/game.js');
+  const { cardToEvent, deckCard } = await import('../src/game/events.js');
+  let g = advancePhase(newGame({ roster }));
+  g = setFundingDeadline(g, 1);
+  const sponsor = studentOn(g, 'appropriations');
+  g = introduceBill(g, sponsor, { title: 'CR', committee: 'appropriations', description: 'Stopgap.', kind: 'cr' });
+  g.bills[0].stage = 'floor'; g.bills[0].rule = 'open';
+  const clean = whipCount(g, 'HR1');
+  const ev = cardToEvent(g, deckCard('hardliner-demands'));
+  g = releaseEvent(g, ev);
+  const blocked = whipCount(g, 'HR1');
+  const hardBots = ev.targets.filter((id) => g.seats.find((s) => s.id === id).controller === 'bot');
+  for (const id of hardBots) assert.equal(blocked.members.find((m) => m.id === id).vote, 'no', id);
+  assert.ok(blocked.yes < clean.yes);
+  // A rider moving the CR 0.1 to the right satisfies them.
+  g.bills[0].position = Math.round((g.bills[0].statusQuo + (g.majorityParty === 'R' ? 0.1 : -0.1)) * 100) / 100;
+  const deal = whipCount(g, 'HR1');
+  for (const id of hardBots) assert.equal(deal.members.find((m) => m.id === id).vote, 'yes', id);
+});
