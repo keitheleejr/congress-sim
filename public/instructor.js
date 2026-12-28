@@ -58,6 +58,7 @@ function render() {
 
   renderVotePanel();
   renderSpeeches();
+  renderWhip();
   renderRoster();
   renderBills();
 
@@ -108,6 +109,47 @@ function fillSeatChoices() {
   const party = POSTS.maj.includes(role) ? state.majorityParty : state.majorityParty === 'R' ? 'D' : 'R';
   const seats = state.seats.filter((s) => s.party === party).sort((a, b) => (b.studentId ? 1 : 0) - (a.studentId ? 1 : 0) || Math.abs(b.lean) - Math.abs(a.lean));
   $('ar-seat').innerHTML = seats.map((s) => `<option value="${s.id}">${esc(seatLabel(s))}${s.role ? ` · ${esc(roleLabel(s.role))}` : ''}</option>`).join('');
+}
+
+let whipBill = null;
+async function renderWhip() {
+  const sel = $('whip-bill');
+  const bills = state.bills.filter((b) => b.position !== null && ['committee', 'reported', 'floor', 'vetoed'].includes(b.stage));
+  const body = $('whip-body');
+  if (!bills.length) { sel.innerHTML = '<option>No scored bill in play</option>'; body.innerHTML = '<p class="muted">Score a bill to see its count.</p>'; return; }
+  if (!bills.some((b) => b.id === whipBill)) whipBill = bills[0].id;
+  if (!inUse(sel)) {
+    sel.innerHTML = bills.map((b) => `<option value="${b.id}" ${b.id === whipBill ? 'selected' : ''}>${esc(b.num)} ${esc(b.title)} (${b.stage === 'committee' ? 'committee' : 'floor'})</option>`).join('');
+    sel.onchange = () => { whipBill = sel.value; sel.blur(); renderWhip(); };
+  }
+  let w;
+  try { w = await api(`admin/whip?bill=${whipBill}`, { key }); } catch (err) { body.textContent = err.message; return; }
+  if (w.unscored) { body.innerHTML = '<p class="muted">Not scored yet.</p>'; return; }
+  const bill = state.bills.find((b) => b.id === whipBill);
+  const sponsorParty = state.seats.find((s) => s.id === bill.sponsor)?.party;
+  const studs = w.members.filter((m) => m.student);
+  const cross = w.members.filter((m) => !m.student && m.vote === 'yes' && m.party !== sponsorParty);
+  const defect = w.members.filter((m) => !m.student && m.vote === 'no' && m.party === sponsorParty);
+  const soft = w.members.filter((m) => !m.student && m.vote === 'yes' && !m.firm);
+  const gettable = w.members.filter((m) => m.vote === 'no' && m.steps > 0 && m.steps <= 5).sort((a, b) => a.cost - b.cost);
+  const short = w.need - w.yes;
+  const lean = (l) => (l > 0 ? `R+${l}` : l < 0 ? `D+${-l}` : 'even');
+  const names = (list) => list.map((m) => `${esc(m.districtName)} (${m.party})`).join(', ') || '<span class="muted">none</span>';
+  body.innerHTML = `
+    <div class="stat-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+      <div class="stat"><div class="k">Bots yes</div><div class="v">${w.yes}</div></div>
+      <div class="stat"><div class="k">Bots no</div><div class="v">${w.no}</div></div>
+      <div class="stat"><div class="k">Students</div><div class="v">${w.students}</div></div>
+      <div class="stat"><div class="k">Needed (${w.scope})</div><div class="v">${w.need}</div></div>
+    </div>
+    <p style="margin:10px 0 0">${short > 0 ? `<b>Short ${short}</b> before counting students.` : short === 0 ? '<b>Exactly enough</b> before students.' : `<b>${-short} to spare</b> before students.`} Projections leave out the last-minute wobble, so call it within two or three votes.</p>
+    <p style="margin:8px 0 0"><b>Other-party members already yes (${cross.length}):</b> ${names(cross)}</p>
+    <p style="margin:6px 0 0"><b>Sponsor's party voting no (${defect.length}):</b> ${names(defect)}</p>
+    <p style="margin:6px 0 0"><b>Soft yes (${soft.length}):</b> ${names(soft)}</p>
+    <p style="margin:6px 0 0"><b>Students:</b> ${studs.map((m) => `${esc(m.name)} (${m.party})`).join(', ') || '<span class="muted">none on this vote</span>'}</p>
+    <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Gettable no votes</th><th>Party</th><th>Steps</th><th>Cost</th></tr></thead><tbody>
+      ${gettable.slice(0, 12).map((m) => `<tr><td>${esc(m.districtName)} <span class="muted">${lean(m.lean)}</span>${m.favors ? ` <span class="muted">· ${m.favors} bought</span>` : ''}</td><td class="party-${m.party}">${m.party}</td><td>${m.steps}</td><td>${m.cost}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No one within five steps.</td></tr>'}
+    </tbody></table></div>`;
 }
 
 function renderSpeeches() {

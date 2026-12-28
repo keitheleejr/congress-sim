@@ -91,3 +91,12 @@ test('student cannot use an instructor-only action', async () => {
   const r = await c.act(code, { type: 'advance' });
   assert.equal(r.status, 400);
 });
+
+test('students cannot see the whip count', async () => {
+  const store = memoryStore();
+  const c = client(store);
+  await c.admin({ type: 'new-game', roster });
+  const code = (await c.adminGet('roster')).data[0].joinCode;
+  const r = await handle(new Request('http://x/api/whip?bill=HR1', { headers: { 'x-join-code': code } }), { store, env });
+  assert.equal(r.status, 404);
+});
