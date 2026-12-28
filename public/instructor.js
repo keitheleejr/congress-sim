@@ -54,7 +54,11 @@ function render() {
 
   const pres = state.settings.presidentParty ?? (state.settings.presidentIdeal < 0 ? 'D' : 'R');
   $('status').textContent = `Cycle ${state.cycle} · ${pub.phaseLabel} · R ${state.seats.filter((s) => s.party === 'R').length}, D ${state.seats.filter((s) => s.party === 'D').length} · ${state.majorityParty === 'R' ? 'Republican' : 'Democratic'} majority · ${pres === 'R' ? 'Republican' : 'Democratic'} President`;
-  $('midterm-context').textContent = `The game ends with the House election. ${state.majorityParty === 'R' ? 'Republicans' : 'Democrats'} hold the majority; the President is a ${pres === 'R' ? 'Republican' : 'Democrat'}. The national mood suggests the swing below; adjust it for real-world news if you like.`;
+  const etype = state.settings.electionType ?? 'midterm';
+  const ename = etype === 'general' ? 'general election' : 'midterm';
+  $('election-title').textContent = etype === 'general' ? 'General election' : 'Midterm election';
+  $('midterm').textContent = `Hold the ${ename}`;
+  $('midterm-context').textContent = `The game ends with the ${ename}. ${state.majorityParty === 'R' ? 'Republicans' : 'Democrats'} hold the majority; the President is a ${pres === 'R' ? 'Republican' : 'Democrat'}. ${etype === 'midterm' ? `In a midterm the President's party usually loses ground, so the suggested swing starts 2 points against the ${pres === state.majorityParty ? 'majority' : 'minority'}.` : 'In a presidential year the President\'s approval carries the swing, with no built-in penalty.'} Adjust it for real-world news if you like.`;
   $('phase-line').textContent = `Now: ${pub.phaseLabel}`;
   $('advance').textContent = NEXT[state.phase];
 
@@ -85,7 +89,7 @@ function render() {
   renderPosts();
   const m = state.midterm;
   $('midterm-result').innerHTML = m
-    ? `<b>Election (cycle ${m.cycle}):</b> R ${m.counts.R ?? 0}, D ${m.counts.D ?? 0}${m.flipped ? ` — majority flipped to ${state.majorityParty}` : (m.counts.R === m.counts.D ? ' — a tie; the sitting majority keeps control' : ' — no change in majority')}. ${m.results.filter((r) => !r.won).length} seats changed hands.<br>
+    ? `<b>${(state.settings.electionType ?? 'midterm') === 'general' ? 'General election' : 'Midterm'} (cycle ${m.cycle}):</b> R ${m.counts.R ?? 0}, D ${m.counts.D ?? 0}${m.flipped ? ` — majority flipped to ${state.majorityParty}` : (m.counts.R === m.counts.D ? ' — a tie; the sitting majority keeps control' : ' — no change in majority')}. ${m.results.filter((r) => !r.won).length} seats changed hands.<br>
       <b>Students:</b> ${Object.values(state.students).filter((st) => st.election).map((st) => `${esc(st.name)} ${st.election.won ? 'reelected' : '<b style="color:var(--warn)">defeated</b>'} (${Math.round(st.election.odds * 100)}% odds)`).join('; ')}<br>
       <button class="btn small" type="button" id="dl-scores" style="margin-top:8px">Final scores (CSV)</button><br>${(m.changes ?? []).map(esc).join('<br>')}`
     : '';
@@ -128,7 +132,7 @@ async function renderMood() {
   $('mood-pres-k').textContent = `President's approval (${partyWord})`;
   $('mood-pres').textContent = `${mood.president}%`;
   $('mood-maj').textContent = ballotLabel(mood.majority, state.majorityParty);
-  $('mood-swing').innerHTML = `Election swing suggested by the mood: <b>${m.suggestedSwing > 0 ? '+' : ''}${m.suggestedSwing}</b> toward the majority.`;
+  $('mood-swing').innerHTML = `${m.electionType === 'general' ? 'General election' : 'Midterm'} swing suggested by the mood: <b>${m.suggestedSwing > 0 ? '+' : ''}${m.suggestedSwing}</b> toward the majority.`;
   if (!inUse($('midterm').closest('.card')) && !state.midterm) $('swing').value = m.suggestedSwing;
   $('mood-history').innerHTML = (mood.history ?? []).slice(-8).reverse().map((h) => `Cycle ${h.cycle}: ${esc(h.title)} <span style="white-space:nowrap">(Pres ${h.dp >= 0 ? '+' : ''}${h.dp}, maj ${h.dm >= 0 ? '+' : ''}${h.dm})</span>`).join('<br>');
 }
@@ -313,7 +317,7 @@ function renderRoster() {
     const ss = state.studentScores?.[st.id];
     const sc = ss ? ss.goals : { reelection: 0, policy: 0, influence: 0 };
     return `<tr>
-      <td style="min-width:150px"><b>${esc(st.name)}</b><div class="muted">${s ? `${esc(s.districtName)} · lean ${s.lean > 0 ? 'R+' + s.lean : 'D+' + -s.lean}` : `Lost ${esc(st.election?.districtName ?? 'their seat')} in the election`}</div></td>
+      <td style="min-width:150px"><b>${esc(st.name)}</b><div class="muted">${s ? `${esc(s.districtName)} · lean ${s.lean > 0 ? 'R+' + s.lean : 'D+' + -s.lean}` : `Lost ${esc(st.election?.districtName ?? 'their seat')} in the ${(state.settings.electionType ?? 'midterm') === 'general' ? 'general election' : 'midterm'}`}</div></td>
       <td style="font-family:ui-monospace,monospace;font-size:15px">${esc(st.joinCode)}</td>
       <td>${s ? `<span class="party-${s.party}">${s.party}</span> · ${esc(roleLabel(s.role))}${s.committees.length ? `<div class="muted">${s.committees.map((c) => COMMITTEE_LABELS[c]).join(', ')}</div>` : ''}` : '—'}</td>
       <td>${sc.reelection} / ${sc.policy} / ${sc.influence} · <b>${ss?.total ?? 0}</b><div class="muted">${st.weights ? `${st.weights.reelection}-${st.weights.policy}-${st.weights.influence}` : 'weights not set'}${st.election ? ` · ${st.election.won ? 'reelected' : 'defeated'}` : ''}</div></td>
@@ -453,7 +457,8 @@ $('lcr-file').onclick = () => {
     admin({ type: 'introduce', bill: { title: `Continuing Appropriations Act (${n} cycle${n > 1 ? 's' : ''})`, committee: 'appropriations', kind: 'cr', crCycles: n, description: `Keeps the government funded at current levels for ${n} cycle${n > 1 ? 's' : ''}. Offered by the Appropriations chair at the request of leadership.` } }, 'CR filed');
 };
 $('midterm').onclick = () => {
-  if (confirm('Hold the election now? This ends the game: seats may change hands, and defeated students lose their seats.')) admin({ type: 'midterm', swingToMajority: +$('swing').value }, 'Election held');
+  const ename = (state.settings.electionType ?? 'midterm') === 'general' ? 'general election' : 'midterm';
+  if (confirm(`Hold the ${ename} now? This ends the game: seats may change hands, and defeated students lose their seats.`)) admin({ type: 'midterm', swingToMajority: +$('swing').value }, `${ename[0].toUpperCase() + ename.slice(1)} held`);
 };
 $('export').onclick = () => download('export', `congress-sim-roll-calls-cycle${state.cycle}.csv`);
 $('scores-csv').onclick = () => download('scores', `congress-sim-scores-cycle${state.cycle}.csv`);
@@ -481,7 +486,7 @@ $('new-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const roster = $('roster').value.split('\n').map((s) => s.trim()).filter(Boolean);
   const confirmReplace = $('new-form').dataset.replace === 'true';
-  const settings = { majorityParty: $('maj-party').value, majoritySeats: +$('maj-size').value, presidentParty: $('pres-party').value, presidentApproval: +$('pres-approval').value, genericBallot: +$('generic-ballot').value };
+  const settings = { majorityParty: $('maj-party').value, majoritySeats: +$('maj-size').value, presidentParty: $('pres-party').value, presidentApproval: +$('pres-approval').value, genericBallot: +$('generic-ballot').value, electionType: $('election-type').value };
   api('admin', { method: 'POST', key, body: { type: 'new-game', roster, seed: +$('seed').value || 2027, confirmReplace, settings } })
     .then(() => {
       settingUp = false;

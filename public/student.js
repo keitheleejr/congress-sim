@@ -59,7 +59,7 @@ function render() {
   if (!me && view.former) {
     const f = view.former, e = f.election, sd = f.scoreDetail;
     $('seat-card').innerHTML = `<h2>You lost your seat</h2>
-      <p style="margin:8px 0 0">${e ? `You lost your reelection race in ${esc(e.districtName)}. Your district approval on election day was ${e.approvalOnElectionDay}, which gave you about a ${Math.round(e.odds * 100)}% chance of winning.` : 'You no longer hold a seat.'}</p>
+      <p style="margin:8px 0 0">${e ? `You lost your reelection race in ${esc(e.districtName)} in the ${view.settings?.electionType === 'general' ? 'general election' : 'midterm'}. Your district approval on election day was ${e.approvalOnElectionDay}, which gave you about a ${Math.round(e.odds * 100)}% chance of winning.` : 'You no longer hold a seat.'}</p>
       <div class="stat-grid"><div class="stat"><div class="k">Reelection</div><div class="v">${sd.goals.reelection}</div></div><div class="stat"><div class="k">Policy</div><div class="v">${sd.goals.policy}</div></div><div class="stat"><div class="k">Influence</div><div class="v">${sd.goals.influence}</div></div></div>
       <p style="margin:12px 0 0"><b>Final score: ${sd.total} of 1,000</b> <span class="muted">(reelection is election-day approval minus 15)</span></p>`;
     $('who').textContent = `${f.name} · former member`;
@@ -74,7 +74,7 @@ function render() {
         <div class="stat"><div class="k">Loyalty</div><div class="v">${me.loyalty.toFixed(2)}</div></div>
         <div class="stat"><div class="k">Capital</div><div class="v">${me.capital}</div></div>
       </div>
-      ${me.scoreDetail?.election?.won ? `<p class="delta-up" style="margin:10px 0 0">You won reelection (about a ${Math.round(me.scoreDetail.election.odds * 100)}% chance going in). +15 to your reelection score.</p>` : ''}
+      ${me.scoreDetail?.election?.won ? `<p class="delta-up" style="margin:10px 0 0">You won reelection in the ${view.settings?.electionType === 'general' ? 'general election' : 'midterm'} (about a ${Math.round(me.scoreDetail.election.odds * 100)}% chance going in). +15 to your reelection score.</p>` : ''}
       <div style="margin-top:14px"><div class="between" style="font-size:13px"><b>District approval</b><span>${mySeat.approval} / 100</span></div>
       <div class="bar"><div style="width:${mySeat.approval}%"></div></div></div>`;
   }
@@ -422,7 +422,7 @@ function renderMoodCard() {
       <div class="stat"><div class="k">President's approval (${md.presidentParty === 'D' ? 'D' : 'R'})</div><div class="v">${md.president ?? '–'}%</div></div>
       <div class="stat"><div class="k">Generic ballot</div><div class="v">${ballotLabel(md.majority ?? 0, view.majorityParty)}</div></div>
     </div>
-    <p class="muted" style="margin:8px 0 0">Generic ballot = which party voters prefer for the House, and by how much. ${maj} hold the majority. The mood on election day shapes the House election that ends the game.</p>
+    <p class="muted" style="margin:8px 0 0">Generic ballot = which party voters prefer for the House, and by how much. ${maj} hold the majority. The mood on election day shapes the ${view.settings?.electionType === 'general' ? 'general election' : 'midterm'} that ends the game.</p>
     ${last ? `<p style="margin:8px 0 0;font-size:14px"><b>This week:</b> ${esc(last.title)}${last.text ? ` <span class="muted">${esc(last.text)}</span>` : ''}</p>` : ''}`;
 }
 

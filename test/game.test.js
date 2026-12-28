@@ -567,3 +567,16 @@ test('weekly mood cards move the mood, nudge approval, and suggest a midterm swi
   const seen = new Set();
   for (let i = 0; i < MOOD_DECK.length - 1; i++) { const c = drawMood(g); assert.ok(!seen.has(c.id), c.id); seen.add(c.id); g = applyMood(g, c); }
 });
+
+test('midterm vs general election changes the suggested swing and wording', async () => {
+  const { suggestedSwing, electionName } = await import('../src/game/game.js');
+  const base = { presidentApproval: 50, genericBallot: 0, majorityParty: 'R', presidentParty: 'R' };
+  const mid = newGame({ roster, settings: { ...base, electionType: 'midterm' } });
+  const gen = newGame({ roster, settings: { ...base, electionType: 'general' } });
+  assert.equal(suggestedSwing(mid), -2, 'midterm penalty hits the President\'s party (the majority)');
+  assert.equal(suggestedSwing(gen), 0);
+  assert.equal(electionName(mid), 'midterm');
+  assert.equal(electionName(gen), 'general election');
+  const out = newGame({ roster, settings: { ...base, presidentParty: 'D', electionType: 'midterm' } });
+  assert.equal(suggestedSwing(out), 2, 'the out-party majority gains in a midterm');
+});

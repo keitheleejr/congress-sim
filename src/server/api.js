@@ -138,7 +138,7 @@ export async function handle(req, { store, env, now = Date.now() }) {
       }
       if (req.method === 'GET' && sub === 'mood') {
         const { value } = await loadGame(store);
-        return json({ mood: value.mood, suggestedSwing: G.suggestedSwing(value), presidentParty: G.presidentParty(value) });
+        return json({ mood: value.mood, suggestedSwing: G.suggestedSwing(value), presidentParty: G.presidentParty(value), electionType: G.electionType(value) });
       }
       if (req.method === 'GET' && sub === 'deck') {
         const { value } = await loadGame(store);

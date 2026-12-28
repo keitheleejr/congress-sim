@@ -55,6 +55,7 @@ export function newGame({ seed = 2027, roster = [], settings = {}, districts, no
   if (settings.presidentParty) s0.presidentIdeal = settings.presidentParty === 'D' ? -0.3 : 0.3;
   s0.presidentApproval = clamp(Math.round(Number(settings.presidentApproval ?? 45)), 20, 80);
   s0.genericBallot = clamp(Math.round(Number(settings.genericBallot ?? 0)), -20, 20);
+  s0.electionType = settings.electionType === 'general' ? 'general' : 'midterm';
   s0.presidentParty = s0.presidentIdeal < 0 ? 'D' : 'R';
   const chamber = generateChamber({ seed, settings: s0, districts });
   if (roster.length > MAX_STUDENTS) throw new GameError(`At most ${MAX_STUDENTS} students`);
@@ -779,14 +780,20 @@ export function applyMood(state0, card, now = 0) {
 
 export const presidentParty = (state) => state.settings.presidentParty ?? (state.settings.presidentIdeal < 0 ? 'D' : 'R');
 
-// A midterm swing (toward the majority) suggested by the mood: half the generic-ballot lead,
+export const MIDTERM_PENALTY = 2; // points the President's party typically gives up in a midterm
+export const electionType = (state) => state.settings.electionType ?? 'midterm';
+export const electionName = (state) => (electionType(state) === 'general' ? 'general election' : 'midterm');
+
+// The election swing (toward the majority) suggested by the mood: half the generic-ballot lead,
 // plus the President's approval relative to 50 (a fifth of it), counted for the majority if
-// it is the President's party and against it if not.
+// it is the President's party and against it if not. In a midterm the President's party also
+// starts MIDTERM_PENALTY points behind.
 export function suggestedSwing(state) {
   const m = state.mood ?? { president: 45, majority: 0 };
   const presTerm = (m.president - 50) / 5;
   const same = presidentParty(state) === state.majorityParty;
-  const raw = m.majority / 2 + (same ? presTerm : -presTerm);
+  const penalty = electionType(state) === 'midterm' ? (same ? -MIDTERM_PENALTY : MIDTERM_PENALTY) : 0;
+  const raw = m.majority / 2 + (same ? presTerm : -presTerm) + penalty;
   return Math.round(clamp(raw, -10, 10) * 2) / 2;
 }
 
@@ -1019,7 +1026,7 @@ export const ELECTION_BONUS = 15; // reelection score +15 for a win, approval - 
 
 export function holdMidterm(state0, { swingToMajority = -2 } = {}, now = 0) {
   const state = clone(state0);
-  if (state.midterm) throw new GameError('The election has already been held');
+  if (state.midterm) throw new GameError(`The ${electionName(state)} has already been held`);
   // Election-day snapshot of every student, before any seat changes hands.
   const before = Object.fromEntries(Object.values(state.students).filter((st) => st.seatId).map((st) => {
     const seat = state.seats.find((s) => s.id === st.seatId);
@@ -1047,7 +1054,7 @@ export function holdMidterm(state0, { swingToMajority = -2 } = {}, now = 0) {
   }
   const changes = organizeHouse(state, oldMajority);
   state.midterm = { cycle: state.cycle, results, counts, swingToMajority, flipped: oldMajority !== state.majorityParty, changes };
-  log(state, now, `Election held: R ${counts.R ?? 0}, D ${counts.D ?? 0}${oldMajority !== state.majorityParty ? ` — majority flips to ${state.majorityParty}` : ''}`);
+  log(state, now, `${electionName(state)[0].toUpperCase() + electionName(state).slice(1)} held: R ${counts.R ?? 0}, D ${counts.D ?? 0}${oldMajority !== state.majorityParty ? ` — majority flips to ${state.majorityParty}` : ''}`);
   for (const c of changes) log(state, now, c);
   return state;
 }
@@ -1174,7 +1181,7 @@ export function viewFor(state, seatId) {
     publicApproval: state.publicApproval,
     history: state.history,
     majorityParty: state.majorityParty,
-    settings: { passThreshold: state.settings.passThreshold, overrideThreshold: state.settings.overrideThreshold, presidentParty: state.settings.presidentParty ?? (state.settings.presidentIdeal < 0 ? 'D' : 'R') },
+    settings: { passThreshold: state.settings.passThreshold, overrideThreshold: state.settings.overrideThreshold, presidentParty: state.settings.presidentParty ?? (state.settings.presidentIdeal < 0 ? 'D' : 'R'), electionType: state.settings.electionType ?? 'midterm' },
     seats,
     bills: state.bills.map((b) => ({ ...b, effectiveCues: effectiveCues(state, b) })),
     votes: state.votes.map((v) => ({ ...v, result: v.status === 'closed' ? v.result : null })),
