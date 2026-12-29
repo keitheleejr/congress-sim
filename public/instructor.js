@@ -444,6 +444,7 @@ function renderRoster() {
 function renderBotForm() {
   const form = $('bot-form');
   if (inUse(form)) return;
+  if (!$('bb-committee').options.length) $('bb-committee').innerHTML = Object.entries(COMMITTEE_LABELS).filter(([k]) => k !== 'rules').map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
   const keep = $('bb-sponsor').value;
   const posts = ALL_POSTS;
   const bots = state.seats.filter((s) => s.controller !== 'student' && !s.studentId);

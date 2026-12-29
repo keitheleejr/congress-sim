@@ -470,23 +470,70 @@ function renderVote(mySeat) {
 }
 
 let memFilter = 'all';
+let memCommittee = 'all';
+let memBill = null; // null = pick a sensible bill for the session
+let memSort = { key: 'ideology', dir: 1 };
+const MEM_COLS = [
+  ['district', 'Member', (s) => Number(String(s.districtName).replace(/\D/g, '')) || 0],
+  ['party', 'Party', (s) => s.party],
+  ['ideology', 'Ideology', (s) => s.ideology],
+  ['loyalty', 'Loyalty', (s) => s.loyalty],
+  ['vulnerability', 'Vulnerability', (s) => s.vulnerability],
+  ['price', 'Cost per step', (s) => s.price],
+  ['committees', 'Committees', (s) => s.committees.map((c) => COMMITTEE_LABELS[c]).sort().join(', ')],
+];
 
+// Members: pick a bill you are whipping for. A bill in committee lists only that committee's
+// members (the votes that decide markup); a bill on the floor lists the whole House.
 function renderMembers() {
   const t = $('members');
-  const sel = $('mem-filter');
-  sel.value = memFilter;
-  sel.onchange = () => { memFilter = sel.value; sel.blur(); renderMembers(); };
-  const bots = view.seats.filter((s) => s.controller !== 'student' && (memFilter === 'all' || s.party === memFilter || s.committees.includes(memFilter)))
-    .sort((a, b) => a.ideology - b.ideology);
+  const me = view.me;
+  const mySeat = me ? view.seats.find((s) => s.id === me.seatId) : null;
+  const live = view.bills.filter((b) => b.cycle === view.cycle && ['committee', 'reported', 'floor', 'vetoed'].includes(b.stage));
+  const mine = (b) => mySeat?.committees.includes(b.committee);
+  if (memBill && !live.some((b) => b.id === memBill)) memBill = null;
+  if (memBill === null) {
+    const pick = view.phase === 'committee' ? live.find((b) => b.stage === 'committee' && mine(b)) ?? live.find((b) => b.stage === 'committee')
+      : live.find((b) => b.stage === 'floor') ?? null;
+    memBill = pick?.id ?? '';
+  }
+  const billSel = $('mem-bill'), partySel = $('mem-filter'), comSel = $('mem-committee');
+  if (!inUse(billSel)) {
+    billSel.innerHTML = `<option value="">No bill: browse the whole House</option>${live.map((b) => `<option value="${b.id}">${esc(b.num)} ${esc(b.title)} · ${b.stage === 'committee' ? `in ${COMMITTEE_LABELS[b.committee]}` : 'on the floor'}${mine(b) && b.stage === 'committee' ? ' (your committee)' : ''}</option>`).join('')}`;
+    billSel.value = memBill;
+  }
+  if (!comSel.options.length) comSel.innerHTML = `<option value="all">All committees</option>${Object.entries(COMMITTEE_LABELS).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}`;
+  partySel.value = memFilter;
+  const bill = live.find((b) => b.id === memBill) ?? null;
+  const inCommittee = bill?.stage === 'committee';
+  comSel.value = inCommittee ? bill.committee : memCommittee;
+  comSel.disabled = inCommittee;
+  billSel.onchange = () => { memBill = billSel.value; billSel.blur(); renderMembers(); };
+  partySel.onchange = () => { memFilter = partySel.value; partySel.blur(); renderMembers(); };
+  comSel.onchange = () => { memCommittee = comSel.value; comSel.blur(); renderMembers(); };
+
+  const committee = inCommittee ? bill.committee : memCommittee;
+  const pool = view.seats.filter((s) => (committee === 'all' || s.committees.includes(committee)));
+  const studentsHere = pool.filter((s) => s.controller === 'student').length;
+  const [, , keyFn] = MEM_COLS.find(([k]) => k === memSort.key) ?? MEM_COLS[2];
+  const bots = pool.filter((s) => s.controller !== 'student' && (memFilter === 'all' || s.party === memFilter))
+    .sort((a, b) => { const x = keyFn(a), y = keyFn(b); return (x < y ? -1 : x > y ? 1 : 0) * memSort.dir || a.ideology - b.ideology; });
+  $('mem-note').textContent = bill
+    ? (inCommittee ? `${bill.num} is in ${COMMITTEE_LABELS[bill.committee]}, so these are the members who vote on it in markup${studentsHere ? `, plus ${studentsHere} student${studentsHere > 1 ? 's' : ''} you can talk to in person` : ''}. "Lean on" spends capital on this bill.` : `${bill.num} is ${bill.stage === 'vetoed' ? 'facing a veto override' : 'headed to the full House'}, so every member's vote counts. "Lean on" spends capital on this bill.`)
+    : 'Pick a bill above to see who votes on it.';
   const lean = (l) => (l > 0 ? `R+${l}` : l < 0 ? `D+${-l}` : 'even');
   const box = t.parentElement;
   const keep = box.scrollTop;
   requestAnimationFrame(() => (box.scrollTop = keep));
-  const canSpend = !!view.me && view.bills.some((b) => b.cycle === view.cycle && ['committee', 'reported', 'floor'].includes(b.stage));
+  const canSpend = !!view.me && live.some((b) => ['committee', 'reported', 'floor'].includes(b.stage));
   const level = (v) => (v >= 0.67 ? 'high' : v >= 0.34 ? 'medium' : 'low');
-  t.innerHTML = `<thead><tr><th>Member</th><th>Party</th><th>Ideology</th><th>Loyalty</th><th>Vulnerability</th><th>Cost per step</th><th>Committees</th><th></th></tr></thead><tbody>
+  const head = MEM_COLS.map(([k, label]) => {
+    const on = memSort.key === k;
+    return `<th aria-sort="${on ? (memSort.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button type="button" class="sort-btn" data-sort="${k}">${label}<span aria-hidden="true">${on ? (memSort.dir > 0 ? ' ▲' : ' ▼') : ' ↕'}</span></button></th>`;
+  }).join('');
+  t.innerHTML = `<thead><tr>${head}<th></th></tr></thead><tbody>
     ${bots.map((s) => `<tr>
-      <td>${esc(s.districtName)} <span class="muted">${lean(s.lean)}</span>${/^(speaker|majority-leader|minority-leader|chair-|ranking-)/.test(s.role ?? '') ? `<div class="muted">${esc(roleLabel(s.role))}</div>` : ''}</td>
+      <td style="min-width:170px"><span style="white-space:nowrap">${esc(s.districtName)} <span class="muted">${lean(s.lean)}</span></span>${/^(speaker|majority-leader|minority-leader|chair-|ranking-)/.test(s.role ?? '') ? `<div class="muted">${esc(roleLabel(s.role))}</div>` : ''}</td>
       <td class="party-${s.party}">${s.party}</td>
       <td style="font-variant-numeric:tabular-nums">${fmtPos(s.ideology)}</td>
       <td style="font-variant-numeric:tabular-nums">${s.loyalty.toFixed(2)} <span class="muted">${level(s.loyalty)}</span></td>
@@ -494,8 +541,13 @@ function renderMembers() {
       <td>${s.price}</td>
       <td class="muted">${s.committees.map((c) => COMMITTEE_LABELS[c]).join(', ') || '—'}</td>
       <td>${canSpend ? `<button class="btn small" type="button" data-lean="${s.id}">Lean on</button>` : ''}</td>
-    </tr>`).join('')}</tbody>`;
-  t.querySelectorAll('[data-lean]').forEach((b) => (b.onclick = () => openLean(b.dataset.lean)));
+    </tr>`).join('') || '<tr><td colspan="8" class="muted">No members match.</td></tr>'}</tbody>`;
+  t.querySelectorAll('[data-lean]').forEach((b) => (b.onclick = () => openLean(b.dataset.lean, memBill || null)));
+  t.querySelectorAll('[data-sort]').forEach((b) => (b.onclick = () => {
+    const k = b.dataset.sort;
+    memSort = memSort.key === k ? { key: k, dir: -memSort.dir } : { key: k, dir: 1 };
+    renderMembers();
+  }));
 }
 
 const signed = (n) => (n > 0 ? `+${n}` : `${n}`).replace('-', '−');
@@ -657,19 +709,28 @@ function bypassControls(bill, mySeat) {
   return `<div class="row" style="margin-top:6px"><button class="btn small" data-bypass="${bill.id}" type="button">Bypass committee</button></div>`;
 }
 
+let billFilter = null; // null = by session: my committees during markup, all bills otherwise
+let billFilterPhase = null;
 function renderBills(mySeat) {
-  const bills = [...view.bills].reverse();
-  $('bill-count').textContent = `${view.bills.filter((b) => b.cycle === view.cycle).length} this cycle`;
+  const sel = $('bill-filter');
+  if (billFilterPhase !== view.phase) { billFilter = null; billFilterPhase = view.phase; }
+  const filter = billFilter ?? (view.phase === 'committee' ? 'mine' : 'all');
+  sel.value = filter;
+  sel.onchange = () => { billFilter = sel.value; sel.blur(); renderBills(mySeat); };
+  const onMine = (b) => mySeat?.committees.includes(b.committee);
+  const all = [...view.bills].reverse();
+  const bills = filter === 'mine' ? all.filter(onMine) : [...all.filter(onMine), ...all.filter((b) => !onMine(b))];
+  $('bill-count').textContent = filter === 'mine' ? `${bills.length} of ${view.bills.length} in your committees` : `${view.bills.filter((b) => b.cycle === view.cycle).length} this cycle`;
   const cueText = (c) => (c === 1 ? 'supports' : c === -1 ? 'opposes' : 'silent');
   const cueKind = view.rules.cueSource === 'leader' ? 'leader' : 'chair';
   $('bills').innerHTML = `<thead><tr><th>Bill</th><th>Committee</th><th>Stage</th><th>Position</th><th>${cueKind === 'leader' ? 'Party leaders' : 'Chair / ranking member'}</th></tr></thead><tbody>
     ${bills.map((b) => `<tr>
       <td><div style="font-weight:600">${esc(b.num)} ${esc(b.title)}${b.kind === 'cr' ? ` <span class="pill">CR · ${b.crCycles} cycle${b.crCycles > 1 ? 's' : ''}</span>` : b.kind === 'appropriations' ? ' <span class="pill">Full-year funding</span>' : ''}</div><div class="muted">Sponsor: ${esc(seatName(b.sponsor))} · cycle ${b.cycle}</div>${b.description ? `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">What it does</summary><p style="margin:6px 0 0;white-space:pre-line;font-size:14px">${esc(b.description)}</p></details>` : ''}${sponsorControls(b, mySeat)}${cueControls(b, mySeat)}${ruleControls(b, mySeat)}${bypassControls(b, mySeat)}</td>
-      <td>${COMMITTEE_LABELS[b.committee]}</td>
+      <td>${COMMITTEE_LABELS[b.committee]}${onMine(b) ? '<div><span class="pill committee" style="font-size:11px">Your committee</span></div>' : ''}</td>
       <td><span class="pill ${b.stage}">${STAGE_LABELS[b.stage] ?? b.stage}</span>${b.rule ? `<div class="muted">${b.rule} rule</div>` : ''}${(() => { const n = (view.amendments ?? []).filter((a) => a.billId === b.id && a.status === 'pending').length; return n ? `<div class="muted">${n} amendment${n > 1 ? 's' : ''} waiting</div>` : ''; })()}</td>
       <td style="font-variant-numeric:tabular-nums">${b.position === null ? '<span class="muted">Awaiting score</span>' : fmtPos(b.position)}</td>
       <td class="muted">${b.position === null ? '—' : `R ${cueText(b.effectiveCues?.[cueKind]?.R)}<br>D ${cueText(b.effectiveCues?.[cueKind]?.D)}`}</td>
-    </tr>`).join('') || '<tr><td colspan="5" class="muted">No bills yet.</td></tr>'}</tbody>`;
+    </tr>`).join('') || `<tr><td colspan="5" class="muted">${filter === 'mine' && view.bills.length ? 'None of the bills are in your committees. Switch to "All bills" to see the rest.' : 'No bills yet.'}</td></tr>`}</tbody>`;
   $('bills').querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
     editing = b.dataset.edit; renderIntro(mySeat); $('intro-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
   }));
