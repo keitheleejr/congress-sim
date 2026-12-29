@@ -846,3 +846,11 @@ test('motion to vacate: signatures by rule, then a House vote that can remove th
   h = fileVacate(h, majs[0].id);
   assert.throws(() => signPetition(h, minS.id, h.petitions.at(-1).id), /only members of the majority/);
 });
+
+test('only a student can file the motion to vacate', async () => {
+  const { fileVacate } = await import('../src/game/game.js');
+  const g = adoptReform(advancePhase(newGame({ roster })), 'vacate-one-member');
+  assert.throws(() => fileVacate(g, 'instructor'), /member of the House/);
+  const bot = g.seats.find((s) => !s.studentId && s.party === g.majorityParty && s.role !== 'speaker');
+  assert.throws(() => fileVacate(g, bot.id), /member of the House/);
+});

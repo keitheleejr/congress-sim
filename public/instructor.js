@@ -355,10 +355,9 @@ function renderPetitionsPanel() {
   }).join('') || '<p class="muted" style="margin:0">No petitions are circulating.</p>'}
   <div class="row" style="margin-top:10px">
     ${stuck.length ? `<select id="ip-bill" aria-label="Bill to discharge" style="width:auto;max-width:260px">${stuck.map((b) => `<option value="${b.id}">${esc(b.num)} ${esc(b.title)}</option>`).join('')}</select><button class="btn small" type="button" id="ip-file">File discharge petition</button>` : ''}
-    ${state.seats.some((s) => s.role === 'speaker') && !live.some((p) => p.kind === 'vacate') ? '<button class="btn small danger" type="button" id="iv-file">File motion to vacate</button>' : ''}
+
   </div>`;
   if ($('ip-file')) $('ip-file').onclick = () => admin({ type: 'discharge', billId: $('ip-bill').value }, 'Petition filed');
-  if ($('iv-file')) $('iv-file').onclick = () => { if (confirm('File a motion to vacate the chair on behalf of the House?')) admin({ type: 'vacate' }, 'Motion to vacate filed'); };
   if ($('iv-stance')) $('iv-stance').onchange = (e) => admin({ type: 'vacate-stance', stance: e.target.value }, 'Minority position set');
 }
 

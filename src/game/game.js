@@ -881,7 +881,9 @@ export function fileVacate(state0, actor, now = 0) {
   const speaker = state.seats.find((x) => x.role === 'speaker');
   if (!speaker) throw new GameError('The chair is already vacant');
   if ((state.petitions ?? []).some((p) => p.kind === 'vacate' && ['open', 'ripe'].includes(p.status))) throw new GameError('A motion to vacate is already pending');
-  const filer = actor === 'instructor' ? null : seatOf(state, actor);
+  if (actor === 'instructor') throw new GameError('Only a member of the House can move to vacate the chair', 403);
+  const filer = seatOf(state, actor);
+  if (!filer.studentId) throw new GameError('Only a member of the House can move to vacate the chair', 403);
   if (filer && filer.id === speaker.id) throw new GameError('The Speaker cannot move to vacate the chair');
   if (filer && vacateMajorityOnly(state) && filer.party !== state.majorityParty) throw new GameError('Under the current rules only members of the majority can move to vacate');
   state.petitions ??= [];

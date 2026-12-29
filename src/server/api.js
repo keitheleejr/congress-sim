@@ -217,7 +217,6 @@ export async function handle(req, { store, env, now = Date.now() }) {
             case 'floor-order': return G.setFloorOrder(state, 'instructor', body.billIds, now);
             case 'recommit': return G.moveToRecommit(state, 'instructor', body.billId, now);
             case 'discharge': return G.fileDischarge(state, 'instructor', body.billId, now);
-            case 'vacate': return G.fileVacate(state, 'instructor', now);
             case 'vacate-stance': return G.setVacateStance(state, 'instructor', body.stance);
             case 'score-speech': return G.scoreSpeech(state, { speechId: body.speechId, quality: body.quality }, now);
             case 'release-card': {
