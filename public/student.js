@@ -34,9 +34,13 @@ async function act(body, okMsg) {
   } catch (err) { toast(err.message, true); }
 }
 
+let build = null;
 async function refresh() {
   try {
     view = await api('state', { code });
+    // A new version was deployed: reload, unless the student is typing or a pop-up is open.
+    if (build && view.build && view.build !== build && !document.querySelector('dialog[open]') && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) { location.reload(); return; }
+    build ??= view.build;
     render();
   } catch (err) {
     if (/join code/.test(err.message)) { localStorage.removeItem('cs-code'); location.reload(); }
@@ -145,7 +149,6 @@ function renderRest() {
   renderMembers();
   renderRecognize(mySeat);
   renderFloor(mySeat);
-  renderWhip(mySeat);
   renderScale(me);
   renderBills(mySeat);
   renderResults();
@@ -358,62 +361,6 @@ function renderFloor(mySeat) {
   }));
 }
 
-// ---------- Whip count (party leaders on floor votes; chair and ranking member in committee) ----------
-
-let whipBill = null;
-let whipFilter = 'all';
-const WHIP_FILTERS = {
-  all: { label: 'All members', test: () => true },
-  yes: { label: 'Projected yes', test: (m) => m.vote === 'yes' },
-  no: { label: 'Projected no', test: (m) => m.vote === 'no' },
-  soft: { label: 'Soft: lean yes or lean no', test: (m) => (m.vote === 'yes' && !m.firm) || (m.vote === 'no' && m.steps > 0 && m.steps <= 5) },
-  students: { label: 'Students', test: (m) => m.student },
-};
-async function renderWhip(mySeat) {
-  const card = $('whip-card');
-  const ids = view.me?.whipBills ?? [];
-  if (!mySeat || !ids.length) { card.classList.add('hidden'); return; }
-  card.classList.remove('hidden');
-  if (inUse(card)) return;
-  if (!ids.includes(whipBill)) whipBill = ids[0];
-  let w;
-  try { w = await api(`whip?bill=${whipBill}`, { code }); } catch { card.classList.add('hidden'); return; }
-  if (inUse(card)) return;
-  const bills = ids.map((id) => view.bills.find((b) => b.id === id)).filter(Boolean);
-  const bill = bills.find((b) => b.id === whipBill);
-  const lean = (l) => (l > 0 ? `R+${l}` : l < 0 ? `D+${-l}` : 'even');
-  const spare = w.yes - w.need;
-  const gettable = w.members.filter((m) => m.vote === 'no' && m.steps > 0 && m.steps <= 5).sort((a, b) => a.cost - b.cost);
-  const senate = w.senate && w.scope === 'floor'
-    ? `<p style="margin:8px 0 0"><b>If it passes the House:</b> ${w.senate.outcome === 'passed' ? `the Senate passes it as written (needs ${w.senate.needed}).` : w.senate.outcome === 'amended' ? `the Senate cuts it back to ${fmtPos(w.senate.position)} to reach ${w.senate.needed} votes.` : 'the Senate majority leader won\'t bring it up.'}</p>` : '';
-  card.innerHTML = `<div class="between"><h2>Whip count <span class="muted" style="font-weight:400;font-size:13px">${w.scope === 'committee' ? 'committee vote' : 'floor vote'} · only you and your counterparts see this</span></h2>
-      <select id="whip-pick" aria-label="Bill to whip" style="width:auto;min-width:240px">${bills.map((b) => `<option value="${b.id}" ${b.id === whipBill ? 'selected' : ''}>${esc(b.num)} ${esc(b.title)}</option>`).join('')}</select></div>
-    <div class="stat-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:0">
-      <div class="stat"><div class="k">Bots yes</div><div class="v">${w.yes}</div></div>
-      <div class="stat"><div class="k">Bots no</div><div class="v">${w.no}</div></div>
-      <div class="stat"><div class="k">Students</div><div class="v">${w.students}</div></div>
-      <div class="stat"><div class="k">Needed</div><div class="v">${w.need}</div></div>
-    </div>
-    <p style="margin:10px 0 0">${spare >= 0 ? `<b>${spare} to spare</b> before counting students.` : `<b>${-spare} short</b> before counting students.`} <span class="muted">${esc(bill?.num ?? '')} sits at ${fmtPos(bill?.position)}. Projections leave out last-minute wobble, so call it within two or three votes.</span></p>
-    ${senate}
-    <h3 style="margin-top:16px;font-size:15px">Gettable no votes</h3>
-    <div class="scroll"><table><thead><tr><th>Member</th><th>Party</th><th>Steps</th><th>Cost</th><th></th></tr></thead><tbody>
-      ${gettable.slice(0, 10).map((m) => `<tr><td>${esc(m.districtName)} <span class="muted">${lean(m.lean)}</span>${m.favors ? ` <span class="muted">· ${m.favors} bought</span>` : ''}</td><td class="party-${m.party}">${m.party}</td><td>${m.steps}</td><td>${m.cost}</td><td style="text-align:right"><button class="btn small" type="button" data-whip-lean="${m.id}">Lean on</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No one within five steps.</td></tr>'}
-    </tbody></table></div>
-    <div class="between" style="margin-top:16px"><h3 style="font-size:15px">Every member</h3>
-      <select id="whip-filter" aria-label="Show members" style="width:auto">${Object.entries(WHIP_FILTERS).map(([k, f]) => `<option value="${k}" ${k === whipFilter ? 'selected' : ''}>${f.label}</option>`).join('')}</select></div>
-    <div class="scroll whip-all" style="max-height:380px;overflow:auto;margin-top:6px"><table><thead><tr><th>Member</th><th>Party</th><th>Ideology</th><th>Projected</th><th>To flip</th></tr></thead><tbody>
-      ${w.members.filter(WHIP_FILTERS[whipFilter].test).sort((a, b) => (a.ideology ?? 0) - (b.ideology ?? 0)).map((m) => `<tr>
-        <td>${m.student ? `<b>${esc(m.name)}</b> · ` : ''}${esc(m.districtName)} <span class="muted">${lean(m.lean)}</span></td>
-        <td class="party-${m.party}">${m.party}</td><td>${fmtPos(m.ideology)}</td>
-        <td>${m.student ? '<span class="muted">student</span>' : m.vote === 'yes' ? (m.firm ? '<b>Yes</b>' : 'Lean yes') : m.steps > 0 && m.steps <= 5 ? 'Lean no' : '<b>No</b>'}</td>
-        <td class="muted">${m.student ? 'whip in person' : m.vote === 'no' ? (m.steps > 0 && m.steps <= 5 ? `${m.steps} step${m.steps === 1 ? '' : 's'} · ${m.cost}` : 'out of reach') : '—'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No one.</td></tr>'}
-    </tbody></table></div>`;
-  $('whip-pick').onchange = (e) => { whipBill = e.target.value; e.target.blur(); renderWhip(mySeat); };
-  $('whip-filter').onchange = (e) => { whipFilter = e.target.value; e.target.blur(); renderWhip(mySeat); };
-  card.querySelectorAll('[data-whip-lean]').forEach((b) => (b.onclick = () => openLean(b.dataset.whipLean, whipBill)));
-}
-
 // "Lean on" opens a pop-up to spend capital on one member for one bill.
 function openLean(seatId, billId = null) {
   const s = view.seats.find((x) => x.id === seatId);
@@ -473,15 +420,23 @@ let memFilter = 'all';
 let memCommittee = 'all';
 let memBill = null; // null = pick a sensible bill for the session
 let memSort = { key: 'ideology', dir: 1 };
+let whip = { billId: null, data: null, at: 0, loading: false }; // whip count for the picked bill, when this student may see it
+const VOTE_RANK = { yes: 0, 'lean-yes': 1, 'lean-no': 2, no: 3, student: 4 };
+const projected = (m) => (!m ? null : m.student ? 'student' : m.vote === 'yes' ? (m.firm ? 'yes' : 'lean-yes') : m.steps > 0 && m.steps <= 5 ? 'lean-no' : 'no');
 const MEM_COLS = [
   ['district', 'Member', (s) => Number(String(s.districtName).replace(/\D/g, '')) || 0],
   ['party', 'Party', (s) => s.party],
   ['ideology', 'Ideology', (s) => s.ideology],
   ['loyalty', 'Loyalty', (s) => s.loyalty],
   ['vulnerability', 'Vulnerability', (s) => s.vulnerability],
-  ['price', 'Cost per step', (s) => s.price],
+  ['price', 'Cost', (s) => s.price],
   ['committees', 'Committees', (s) => s.committees.map((c) => COMMITTEE_LABELS[c]).sort().join(', ')],
 ];
+const WHIP_COLS = [
+  ['projected', 'Projected', (s) => VOTE_RANK[projected(whipMember(s.id))] ?? 9],
+  ['flip', 'To flip', (s) => { const m = whipMember(s.id); return m && m.vote === 'no' && m.steps > 0 && m.steps <= 5 ? m.cost : 999; }],
+];
+const whipMember = (id) => whip.data?.members?.find((m) => m.id === id) ?? null;
 
 // Members: pick a bill you are whipping for. A bill in committee lists only that committee's
 // members (the votes that decide markup); a bill on the floor lists the whole House.
@@ -512,14 +467,37 @@ function renderMembers() {
   partySel.onchange = () => { memFilter = partySel.value; partySel.blur(); renderMembers(); };
   comSel.onchange = () => { memCommittee = comSel.value; comSel.blur(); renderMembers(); };
 
+  // Leaders (floor) and the committee's chair and ranking member (markup) see the whip count.
+  const canWhip = !!bill && (view.me?.whipBills ?? []).includes(bill.id);
+  if (canWhip && (whip.billId !== bill.id || Date.now() - whip.at > 6000) && !whip.loading) {
+    whip.loading = true;
+    api(`whip?bill=${bill.id}`, { code })
+      .then((d) => { whip = { billId: bill.id, data: d, at: Date.now(), loading: false }; renderMembers(); })
+      .catch(() => { whip = { billId: bill.id, data: null, at: Date.now(), loading: false }; });
+  }
+  const w = canWhip && whip.billId === bill?.id ? whip.data : null;
+  // With a bill picked, the committee list is noise; the whip columns take its place.
+  const base = bill ? MEM_COLS.filter(([k]) => k !== 'committees') : MEM_COLS;
+  const cols = w ? [...base, ...WHIP_COLS] : base;
+  if (!cols.some(([k]) => k === memSort.key)) memSort = { key: 'ideology', dir: 1 };
+
   const committee = inCommittee ? bill.committee : memCommittee;
   const pool = view.seats.filter((s) => (committee === 'all' || s.committees.includes(committee)));
   const studentsHere = pool.filter((s) => s.controller === 'student').length;
-  const [, , keyFn] = MEM_COLS.find(([k]) => k === memSort.key) ?? MEM_COLS[2];
-  const bots = pool.filter((s) => s.controller !== 'student' && (memFilter === 'all' || s.party === memFilter))
+  const [, , keyFn] = cols.find(([k]) => k === memSort.key) ?? MEM_COLS[2];
+  // Whippers see the students on the list too (as "whip in person"); everyone else sees bots.
+  const bots = pool.filter((s) => (w || s.controller !== 'student') && (memFilter === 'all' || s.party === memFilter))
     .sort((a, b) => { const x = keyFn(a), y = keyFn(b); return (x < y ? -1 : x > y ? 1 : 0) * memSort.dir || a.ideology - b.ideology; });
+  const spare = w ? w.yes - w.need : 0;
+  $('mem-whip').innerHTML = w ? `<div class="stat-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:10px">
+      <div class="stat"><div class="k">Bots yes</div><div class="v">${w.yes}</div></div>
+      <div class="stat"><div class="k">Bots no</div><div class="v">${w.no}</div></div>
+      <div class="stat"><div class="k">Students</div><div class="v">${w.students}</div></div>
+      <div class="stat"><div class="k">Needed</div><div class="v">${w.need}</div></div></div>
+    <p style="margin:8px 0 0"><b>Whip count</b> <span class="muted">(only ${inCommittee ? 'the chair and ranking member' : 'party leaders'} see this)</span>: ${spare >= 0 ? `<b>${spare} to spare</b>` : `<b>${-spare} short</b>`} before counting students. <span class="muted">Projections leave out last-minute wobble, so call it within two or three votes.</span></p>
+    ${w.senate && !inCommittee ? `<p style="margin:4px 0 0"><b>If it passes the House:</b> ${w.senate.outcome === 'passed' ? `the Senate passes it as written (needs ${w.senate.needed}).` : w.senate.outcome === 'amended' ? `the Senate cuts it back to ${fmtPos(w.senate.position)} to reach ${w.senate.needed} votes.` : 'the Senate majority leader won\'t bring it up.'}</p>` : ''}` : '';
   $('mem-note').textContent = bill
-    ? (inCommittee ? `${bill.num} is in ${COMMITTEE_LABELS[bill.committee]}, so these are the members who vote on it in markup${studentsHere ? `, plus ${studentsHere} student${studentsHere > 1 ? 's' : ''} you can talk to in person` : ''}. "Lean on" spends capital on this bill.` : `${bill.num} is ${bill.stage === 'vetoed' ? 'facing a veto override' : 'headed to the full House'}, so every member's vote counts. "Lean on" spends capital on this bill.`)
+    ? (inCommittee ? `${bill.num} is in ${COMMITTEE_LABELS[bill.committee]}, so these are the members who vote on it in markup${studentsHere && !w ? `, plus ${studentsHere} student${studentsHere > 1 ? 's' : ''} you can talk to in person` : ''}. "Lean on" spends capital on this bill.` : `${bill.num} is ${bill.stage === 'vetoed' ? 'facing a veto override' : 'headed to the full House'}, so every member's vote counts. "Lean on" spends capital on this bill.`)
     : 'Pick a bill above to see who votes on it.';
   const lean = (l) => (l > 0 ? `R+${l}` : l < 0 ? `D+${-l}` : 'even');
   const box = t.parentElement;
@@ -527,21 +505,23 @@ function renderMembers() {
   requestAnimationFrame(() => (box.scrollTop = keep));
   const canSpend = !!view.me && live.some((b) => ['committee', 'reported', 'floor'].includes(b.stage));
   const level = (v) => (v >= 0.67 ? 'high' : v >= 0.34 ? 'medium' : 'low');
-  const head = MEM_COLS.map(([k, label]) => {
+  const head = cols.map(([k, label]) => {
     const on = memSort.key === k;
     return `<th aria-sort="${on ? (memSort.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button type="button" class="sort-btn" data-sort="${k}">${label}<span aria-hidden="true">${on ? (memSort.dir > 0 ? ' ▲' : ' ▼') : ' ↕'}</span></button></th>`;
   }).join('');
-  t.innerHTML = `<thead><tr>${head}<th></th></tr></thead><tbody>
+  t.innerHTML = `<thead><tr>${head}${w ? '' : '<th></th>'}</tr></thead><tbody>
     ${bots.map((s) => `<tr>
-      <td style="min-width:170px"><span style="white-space:nowrap">${esc(s.districtName)} <span class="muted">${lean(s.lean)}</span></span>${/^(speaker|majority-leader|minority-leader|chair-|ranking-)/.test(s.role ?? '') ? `<div class="muted">${esc(roleLabel(s.role))}</div>` : ''}</td>
+      <td style="min-width:150px">${s.studentName ? `<b>${esc(s.studentName)}</b><br>` : ''}<span style="white-space:nowrap">${esc(s.districtName)} <span class="muted">${lean(s.lean)}</span></span>${/^(speaker|majority-leader|minority-leader|chair-|ranking-)/.test(s.role ?? '') ? `<div class="muted">${esc(roleLabel(s.role))}</div>` : ''}</td>
       <td class="party-${s.party}">${s.party}</td>
       <td style="font-variant-numeric:tabular-nums">${fmtPos(s.ideology)}</td>
-      <td style="font-variant-numeric:tabular-nums">${s.loyalty.toFixed(2)} <span class="muted">${level(s.loyalty)}</span></td>
-      <td style="font-variant-numeric:tabular-nums">${s.vulnerability.toFixed(2)} <span class="muted">${level(s.vulnerability)}</span></td>
+      <td style="font-variant-numeric:tabular-nums">${s.loyalty.toFixed(2)}${bill ? '' : ` <span class="muted">${level(s.loyalty)}</span>`}</td>
+      <td style="font-variant-numeric:tabular-nums">${s.vulnerability.toFixed(2)}${bill ? '' : ` <span class="muted">${level(s.vulnerability)}</span>`}</td>
       <td>${s.price}</td>
-      <td class="muted">${s.committees.map((c) => COMMITTEE_LABELS[c]).join(', ') || '—'}</td>
-      <td>${canSpend ? `<button class="btn small" type="button" data-lean="${s.id}">Lean on</button>` : ''}</td>
-    </tr>`).join('') || '<tr><td colspan="8" class="muted">No members match.</td></tr>'}</tbody>`;
+      ${bill ? '' : `<td class="muted">${s.committees.map((c) => COMMITTEE_LABELS[c]).join(', ') || '—'}</td>`}
+      ${w ? (() => { const m = whipMember(s.id); const p = projected(m); return `<td>${{ yes: '<b>Yes</b>', 'lean-yes': 'Lean yes', 'lean-no': 'Lean no', no: '<b>No</b>', student: '<span class="muted">student</span>' }[p] ?? '—'}</td>
+        <td class="muted" style="white-space:nowrap">${p === 'student' ? 'whip in person' : p === 'lean-no' ? `${m.steps} step${m.steps === 1 ? '' : 's'} · ${m.cost}` : p === 'no' ? 'out of reach' : '—'}${canSpend && s.controller !== 'student' ? `<div style="margin-top:4px"><button class="btn small" type="button" data-lean="${s.id}">Lean on</button></div>` : ''}</td>`; })() : ''}
+      ${w ? '' : `<td>${canSpend && s.controller !== 'student' ? `<button class="btn small" type="button" data-lean="${s.id}">Lean on</button>` : ''}</td>`}
+    </tr>`).join('') || `<tr><td colspan="${cols.length + 1}" class="muted">No members match.</td></tr>`}</tbody>`;
   t.querySelectorAll('[data-lean]').forEach((b) => (b.onclick = () => openLean(b.dataset.lean, memBill || null)));
   t.querySelectorAll('[data-sort]').forEach((b) => (b.onclick = () => {
     const k = b.dataset.sort;

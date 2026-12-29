@@ -60,6 +60,7 @@ export async function handle(req, { store, env, now = Date.now() }) {
       const who = code ? studentSeat(value, code) : null;
       const seatId = who?.seatId ?? null;
       const view = G.viewFor(value, seatId);
+      view.build = env?.COMMIT_REF ?? 'dev'; // lets open pages reload after a deploy
       if (seatId) view.me.scoreDetail = G.scoreFor(value, seatId);
       if (who && !seatId) {
         // A student who lost their seat at the midterm: show the result and the locked score.

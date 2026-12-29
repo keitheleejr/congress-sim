@@ -34,6 +34,8 @@ async function refresh() {
   try {
     state = await api('admin/state', { key });
     pub = await api('state');
+    if (window.__build && pub.build && pub.build !== window.__build && !settingUp && !document.querySelector('dialog[open]') && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) { location.reload(); return; }
+    window.__build ??= pub.build;
   } catch (err) {
     if (/instructor key/i.test(err.message)) { sessionStorage.removeItem('cs-key'); location.reload(); return; }
     if (/No game yet/.test(err.message)) { state = null; }

@@ -6,6 +6,8 @@ const BLUE = '#5B8BD6', RED = '#E0605A', NV = '#3A4856', PANEL = '#FFFFFF';
 async function refresh() {
   let v;
   try { v = await api('state'); } catch (err) { $('title').textContent = err.message; return; }
+  if (window.__build && v.build && v.build !== window.__build) { location.reload(); return; }
+  window.__build ??= v.build;
 
   const open = v.votes.find((x) => x.status === 'open' && !x.members);
   const last = [...v.votes].reverse().find((x) => x.status === 'closed' && !x.members);
