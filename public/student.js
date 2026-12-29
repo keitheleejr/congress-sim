@@ -73,7 +73,7 @@ function render() {
   if (mySeat) {
     $('seat-card').className = `card seat-card seat-${mySeat.party}`;
     $('seat-card').innerHTML = `
-      <div class="between"><h2>My seat</h2><span class="muted">${esc(seatTitle(mySeat))}</span></div>
+      <div class="between" style="display:block"><h2>My seat</h2>${seatTitle(mySeat).split(' · ').map((t) => `<div class="muted" style="font-size:14px;margin-top:2px">${esc(t)}</div>`).join('')}</div>
       <p style="margin:8px 0 0;font-weight:600">${esc(mySeat.districtName)} · <span class="party-${mySeat.party}">${mySeat.party === 'R' ? 'Republican' : 'Democrat'}</span></p>
       <p class="muted" style="margin:4px 0 0">District lean ${mySeat.lean > 0 ? 'R+' + mySeat.lean : mySeat.lean < 0 ? 'D+' + -mySeat.lean : 'even'}${mySeat.committees.length ? ' · ' + mySeat.committees.map((c) => COMMITTEE_LABELS[c]).join(', ') : ''}</p>
       <div class="stat-grid">
@@ -99,7 +99,8 @@ function render() {
         <div class="stat"><div class="k">Fiscal issues</div><div class="v" style="font-size:16px">${esc(ag.fiscal.label)}</div></div>
         <div class="stat"><div class="k">Social issues</div><div class="v" style="font-size:16px">${esc(ag.social.label)}</div></div>
       </div>
-      <p class="muted" style="margin:10px 0 0">Fiscal: taxes, spending, regulation. Social: immigration, schools, guns, abortion, civil rights.</p>
+      <p class="muted" style="margin:10px 0 0"><b>Fiscal:</b> taxes, spending, regulation</p>
+      <p class="muted" style="margin:2px 0 0"><b>Social:</b> immigration, schools, guns, abortion, civil rights</p>
       <h3 style="margin-top:14px;font-size:15px">My promises to the district</h3>
       <ul style="margin:6px 0 0;padding-left:18px;font-size:14px">${ag.promises.map((p) => `<li style="margin:6px 0"><b>${esc(p.text)}</b><div class="muted">${esc(COMMITTEE_LABELS[p.committee])} · ${dir(p)}${p.kept ? ` · <span class="delta-up">kept ${p.kept}×</span>` : ''}${p.broken ? ` · <span class="delta-down">voted against ${p.broken}×</span>` : ''}</div></li>`).join('')}</ul>
       <p class="muted" style="margin:10px 0 0">When a bill that keeps one of these promises becomes law, voting for it earns you 6 Good policy points and 2 points of approval back home. Voting against a bill that would keep one costs you 2 points of approval.</p>`;
