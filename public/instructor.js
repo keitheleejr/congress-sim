@@ -68,6 +68,7 @@ function render() {
   $('advance').textContent = NEXT[state.phase];
 
   renderVotePanel();
+  renderFloorSchedule();
   renderSpeeches();
   renderWhip();
   renderFunding();
@@ -283,22 +284,53 @@ function renderSpeeches() {
     const a = (state.amendments ?? []).find((y) => y.id === x.amendmentId);
     return `amendment to ${b?.num ?? ''} (“${a?.note ?? ''}”)`;
   };
-  const queue = speeches.filter((x) => x.status === 'pending').sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  const queue = speeches.filter((x) => x.status === 'pending' || x.status === 'recognized').sort((a, b) => (a.status === 'recognized' ? 0 : 1) - (b.status === 'recognized' ? 0 : 1) || (a.at ?? 0) - (b.at ?? 0));
   const q = $('speech-queue');
   q.innerHTML = queue.length ? queue.map((x, i) => `
-    <div style="border-top:1px solid var(--line-soft);padding:10px 0">
-      <div><span class="muted">${i + 1}.</span> <b>${esc(name(x.seatId))}</b> · <b style="color:${x.stance > 0 ? 'var(--good)' : 'var(--warn)'}">${x.stance > 0 ? 'for' : 'against'}</b> ${esc(target(x))} <span class="muted">· ${x.scope}</span></div>
+    <div style="border-top:1px solid var(--line-soft);padding:10px 0;${x.status === 'recognized' ? 'background:#EAF2FC;margin:0 -8px;padding:10px 8px;border-radius:8px' : ''}">
+      <div><span class="muted">${i + 1}.</span> <b>${esc(name(x.seatId))}</b> · <b style="color:${x.stance > 0 ? 'var(--good)' : 'var(--warn)'}">${x.stance > 0 ? 'for' : 'against'}</b> ${esc(target(x))} <span class="muted">· ${x.scope}</span>
+        ${x.status === 'recognized' ? `<span class="pill reported" style="margin-left:6px">Recognized${x.recognizedBy && x.recognizedBy !== 'instructor' ? ` by ${esc(name(x.recognizedBy))}` : ''}</span>` : ''}</div>
       <div class="row" style="margin-top:6px" data-speech="${x.id}">
+        ${x.status === 'pending' ? '<button class="btn small" type="button" data-recognize="1">Recognize</button>' : ''}
+        <span class="muted" style="margin:0 2px 0 6px">Score:</span>
         ${[1, 2, 3, 4, 5].map((n) => `<button class="btn small" type="button" data-q="${n}" aria-label="Score ${n}">${n}</button>`).join('')}
-        <button class="btn small" type="button" data-skip="1">Not called</button>
+        <button class="btn small" type="button" data-skip="1">${x.status === 'pending' ? 'Pass over' : 'Not called'}</button>
       </div>
     </div>`).join('') : '<p class="muted">No one is waiting to speak.</p>';
   q.querySelectorAll('[data-speech]').forEach((row) => {
     row.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => admin({ type: 'score-speech', speechId: row.dataset.speech, quality: +b.dataset.q }, `Scored ${b.dataset.q}`)));
     row.querySelector('[data-skip]').onclick = () => admin({ type: 'score-speech', speechId: row.dataset.speech, quality: 'skip' }, 'Removed from the queue');
+    const rec = row.querySelector('[data-recognize]');
+    if (rec) rec.onclick = () => admin({ type: 'recognize', speechId: row.dataset.speech }, 'Recognized');
   });
   const recent = speeches.filter((x) => x.status === 'scored').slice(-6).reverse();
   $('speech-recent').innerHTML = recent.length ? `<b>Recent:</b><br>${recent.map((x) => `${esc(name(x.seatId))} ${x.stance > 0 ? 'for' : 'against'} ${esc(target(x))} · ${x.quality}/5`).join('<br>')}` : '';
+}
+
+function renderFloorSchedule() {
+  const box = $('floor-list');
+  const ids = pub.floorSchedule ?? [];
+  $('floor-panel').classList.toggle('hidden', !ids.length);
+  if (!ids.length || inUse(box)) return;
+  const ml = state.seats.find((s) => s.role === 'majority-leader');
+  const minl = state.seats.find((s) => s.role === 'minority-leader');
+  box.innerHTML = `<p class="muted" style="margin:0 0 6px">Majority Leader: ${ml ? esc(seatLabel(ml)) : 'vacant'} · Minority Leader: ${minl ? esc(seatLabel(minl)) : 'vacant'}</p>` + ids.map((id, i) => {
+    const b = state.bills.find((x) => x.id === id);
+    const mtr = b.recommit ? `<span class="pill ${b.recommit.status === 'adopted' ? 'failed' : b.recommit.status === 'rejected' ? 'withdrawn' : 'reported'}">Motion to recommit ${b.recommit.status === 'pending' ? 'pending' : b.recommit.status}</span>` : '';
+    return `<div class="between" style="border-top:1px solid var(--line-soft);padding:8px 0;align-items:center">
+      <div><span class="muted">${i + 1}.</span> <b>${esc(b.num)}</b> ${esc(b.title)} <span class="muted">· ${b.stage === 'reported' ? 'waiting on a rule' : `${b.rule ?? ''} rule`}</span> ${mtr}</div>
+      <div class="row" style="flex-wrap:nowrap">
+        <button class="btn small" type="button" data-up="${id}" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(b.num)} up">▲</button>
+        <button class="btn small" type="button" data-down="${id}" ${i === ids.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(b.num)} down">▼</button>
+        ${b.stage === 'floor' && !b.recommit ? `<button class="btn small" type="button" data-mtr="${id}">Motion to recommit</button>` : ''}
+      </div></div>`;
+  }).join('');
+  const move = (id, d) => { const o = [...ids]; const i = o.indexOf(id); [o[i], o[i + d]] = [o[i + d], o[i]]; admin({ type: 'floor-order', billIds: o }, 'Schedule updated'); };
+  box.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => move(b.dataset.up, -1)));
+  box.querySelectorAll('[data-down]').forEach((b) => (b.onclick = () => move(b.dataset.down, 1)));
+  box.querySelectorAll('[data-mtr]').forEach((b) => (b.onclick = () => {
+    if (confirm('Offer a motion to recommit on behalf of the minority? The House votes on it before passage.')) admin({ type: 'recommit', billId: b.dataset.mtr }, 'Motion to recommit offered');
+  }));
 }
 
 function renderVotePanel() {
@@ -335,11 +367,17 @@ function renderVotePanel() {
     }).join('')}<hr style="border:none;border-top:1px solid var(--line);margin:12px 0">` : '';
   const kindsFor = (b) => {
     if (votingPhase === 'committee') return b.stage === 'committee' ? ['committee', 'amendment'] : [];
-    if (votingPhase === 'floor') return ({ floor: ['floor', 'amendment'], vetoed: ['override'] }[b.stage] ?? []);
+    if (votingPhase === 'floor') {
+      if (b.stage === 'floor') return b.recommit?.status === 'pending' ? ['recommit', 'amendment'] : ['floor', 'amendment'];
+      return b.stage === 'vetoed' ? ['override'] : [];
+    }
     return [];
   };
   const unscored = state.bills.filter((b) => b.position === null && b.stage === 'committee');
-  const options = state.bills.filter((b) => kindsFor(b).length && b.position !== null).flatMap((b) => kindsFor(b).map((k) => `<option value="${b.id}|${k}">${esc(b.num)} ${esc(b.title)} · ${k}</option>`));
+  const sched = pub.floorSchedule ?? [];
+  const rank = (b) => { const i = sched.indexOf(b.id); return i === -1 ? 1e6 + state.bills.indexOf(b) : i; };
+  const KIND_LABEL = { recommit: 'motion to recommit', floor: 'passage', committee: 'committee vote' };
+  const options = state.bills.filter((b) => kindsFor(b).length && b.position !== null).sort((a, b) => rank(a) - rank(b)).flatMap((b) => kindsFor(b).map((k) => `<option value="${b.id}|${k}">${esc(b.num)} ${esc(b.title)} · ${KIND_LABEL[k] ?? k}</option>`));
   panel.innerHTML = `${waitingHtml}<h2>Open a vote</h2>
     ${options.length ? `<p class="muted">Pick "amendment" to offer one yourself on a student's behalf.</p>` : ''}${votingPhase === 'committee' && unscored.length ? `<p class="muted">${unscored.length} bill${unscored.length > 1 ? 's need' : ' needs'} a score before a vote (see Bills).</p>` : ''}
     ${options.length ? `<form id="vote-form">

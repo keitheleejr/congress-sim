@@ -63,6 +63,7 @@ test('week-1 roster changes: add, remove, move', () => {
   const oz = Object.values(g.students).find((s) => s.name === 'Oz');
   assert.equal(g.seats.find((s) => s.id === oz.seatId).role, 'problem-solver');
   assert.equal(g.seats.find((s) => s.id === oz.seatId).committees.length, 0, 'the instructor assigns committees');
+  assert.ok(g.seats.filter((s) => !s.studentId).every((s) => s.committees.length >= 1), 'every bot sits on a committee');
   assert.ok(g.seats.find((s) => s.id === oz.seatId).agenda.promises.length === 3, 'gets an agenda');
   const codes = Object.values(g.students).map((s) => s.joinCode);
   assert.equal(new Set(codes).size, codes.length);
@@ -295,7 +296,7 @@ test('a midterm that flips the House reorganizes leadership and committees', asy
   assert.ok(changes.some((c) => /Majority Leader is vacant/.test(c)));
   // Committee ratios follow the new majority.
   const ap = g.seats.filter((s) => s.committees.includes('appropriations'));
-  assert.equal(ap.length, 11);
+  assert.ok(ap.length >= 11 && ap.length <= 13, `appropriations has ${ap.length}`);
   assert.ok(ap.filter((s) => s.party === g.majorityParty).length > ap.length / 2);
   // Instructor fills the vacancy; majority-only posts are refused for the minority.
   const newMajBot = g.seats.find((s) => s.party === g.majorityParty && !s.role);
@@ -684,4 +685,50 @@ test('promises: voting against one costs approval; a law that keeps one earns po
     assert.ok(g.scores[st.id].policy >= before + 26, 'law (+20) and promise (+6)');
     assert.equal(g.seats.find((s) => s.id === st.id).agenda.promises[0].kept, 1);
   }
+});
+
+test('floor powers: Speaker recognizes, Majority Leader schedules, Minority Leader moves to recommit', async () => {
+  const { recognizeSpeaker, setFloorOrder, floorSchedule, moveToRecommit, requestToSpeak, scoreSpeech, assignRole } = await import('../src/game/game.js');
+  let g = newGame({ roster });
+  const studs = g.seats.filter((s) => s.studentId);
+  const sp = studs.find((s) => s.party === g.majorityParty).id;
+  const ml = studs.filter((s) => s.party === g.majorityParty)[1].id;
+  const minl = studs.find((s) => s.party !== g.majorityParty).id;
+  g = assignRole(g, sp, 'speaker');
+  g = assignRole(g, ml, 'majority-leader');
+  g = assignRole(g, minl, 'minority-leader');
+  g = advancePhase(g);
+  const chair = seatByRole(g, 'chair-agriculture');
+  for (const t of ['One', 'Two', 'Three']) g = introduceBill(g, chair, { title: t, committee: 'agriculture', position: 0.1, force: true });
+  for (const b of g.bills) { b.stage = 'floor'; b.rule = 'open'; }
+  // Floor schedule.
+  assert.deepEqual(floorSchedule(g), ['HR1', 'HR2', 'HR3']);
+  assert.throws(() => setFloorOrder(g, minl, ['HR3']), /Majority Leader/);
+  g = setFloorOrder(g, ml, ['HR3', 'HR1']);
+  assert.deepEqual(floorSchedule(g), ['HR3', 'HR1', 'HR2']);
+  g = setFloorOrder(g, 'instructor', ['HR2']);
+  assert.equal(floorSchedule(g)[0], 'HR2');
+  // Recognition.
+  const speaker2 = studs.find((s) => ![sp, ml, minl].includes(s.id)).id;
+  g = requestToSpeak(g, speaker2, { billId: 'HR1', stance: 1 });
+  assert.throws(() => recognizeSpeaker(g, minl, 'SP1'), /Speaker recognizes/);
+  g = recognizeSpeaker(g, sp, 'SP1');
+  assert.equal(g.speeches[0].status, 'recognized');
+  g = scoreSpeech(g, { speechId: 'SP1', quality: 4 });
+  assert.equal(g.speeches[0].status, 'scored');
+  g = requestToSpeak(g, speaker2, { billId: 'HR2', stance: -1 });
+  g = recognizeSpeaker(g, sp, 'SP2', { pass: true });
+  assert.equal(g.speeches[1].status, 'not-called');
+  // Motion to recommit.
+  assert.throws(() => moveToRecommit(g, ml, 'HR1'), /Minority Leader/);
+  g = moveToRecommit(g, minl, 'HR1');
+  assert.throws(() => moveToRecommit(g, minl, 'HR1'), /already/);
+  g = advancePhase(advancePhase(advancePhase(g))); // committee, rules, floor
+  assert.throws(() => openVote(g, { billId: 'HR1', kind: 'floor' }), /recommit first/);
+  g = openVote(g, { billId: 'HR1', kind: 'recommit' });
+  g = closeVote(g, g.votes.at(-1).id, {});
+  const b1 = g.bills.find((b) => b.id === 'HR1');
+  assert.ok(['adopted', 'rejected'].includes(b1.recommit.status));
+  assert.equal(b1.stage, b1.recommit.status === 'adopted' ? 'committee' : 'floor');
+  if (b1.stage === 'floor') g = openVote(g, { billId: 'HR1', kind: 'floor' });
 });

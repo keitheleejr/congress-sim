@@ -6,7 +6,7 @@ import {
   generateChamber, tallyVote, committeeVote, floorPasses, overridePasses, senateCheck, presidentCheck,
   approvalChange, applyReform, centralizationIndex, runMidterm, mulberry32, clamp, REFORMS,
   CAPITAL_PER_CYCLE, COMMITTEES, DEFAULT_SETTINGS, MAX_STUDENTS, whipProjection, speechEffects,
-  generateSenate, senateOutcome, senateOverride, senateMoodShift, capitalFor, BILL_COMMITTEES, committeeMajority,
+  generateSenate, senateOutcome, senateOverride, senateMoodShift, capitalFor, BILL_COMMITTEES, committeeMajority, placeIdleBots,
 } from '../engine/engine.js';
 import { generateAgenda, promiseFits, PROMISE_POINTS } from './agenda.js';
 
@@ -128,6 +128,10 @@ function seatStudent(state, name) {
   open.controller = 'student';
   state.students[id] = { id, name: n, seatId: open.id, joinCode: code, weights: null };
   open.agenda ??= generateAgenda(open, state.seed);
+  // The bot that held this seat gives up its committee seats; the instructor assigns the student's.
+  const had = open.committees;
+  open.committees = [];
+  if (state.settings) for (const k of had) rebalanceCommittee(state, k);
   return state.students[id];
 }
 
@@ -188,15 +192,23 @@ export function moveStudent(state0, studentId, toSeatId, now = 0) {
   const to = seatOf(state, toSeatId);
   if (!to.role) throw new GameError('Students can only take role seats');
   if (to.studentId) throw new GameError('That seat already has a student');
+  // The student keeps their committee seats (not posts); the seat they leave goes to a bot
+  // with no committees, and the seat they take gives up its bot's committees.
+  let keep = [];
   if (st.seatId) {
     const from = seatOf(state, st.seatId);
+    keep = from.committees.filter((k) => from.role !== `chair-${k}` && from.role !== `ranking-${k}`);
     from.studentId = null;
     from.controller = 'bot';
+    from.committees = from.committees.filter((k) => !keep.includes(k));
   }
+  const had = to.committees;
   to.studentId = studentId;
   to.controller = 'student';
+  to.committees = keep;
   st.seatId = to.id;
   to.agenda ??= generateAgenda(to, state.seed);
+  for (const k of new Set([...had, ...keep])) rebalanceCommittee(state, k);
   log(state, now, `${st.name} moved to ${to.role}`);
   return state;
 }
@@ -394,11 +406,31 @@ export function withdrawSpeechRequest(state0, seatId, speechId) {
   return state;
 }
 
-// The instructor scores a speech from the queue (or passes on it).
+// Recognition: the Speaker recognizes members on the floor, a committee's chair in markup.
+// The instructor can do either. pass = true passes the member over.
+export function recognizeSpeaker(state0, actor, speechId, { pass = false } = {}, now = 0) {
+  const state = clone(state0);
+  const sp = (state.speeches ?? []).find((x) => x.id === speechId);
+  if (!sp || sp.status !== 'pending') throw new GameError('That member is not waiting to speak');
+  const bill = billOf(state, sp.billId);
+  if (actor !== 'instructor') {
+    const seat = seatOf(state, actor);
+    const ok = sp.scope === 'committee' ? seat.role === `chair-${bill.committee}` : seat.role === 'speaker';
+    if (!ok) throw new GameError(sp.scope === 'committee' ? 'The committee chair recognizes members in markup' : 'The Speaker recognizes members on the floor', 403);
+  }
+  sp.status = pass ? 'not-called' : 'recognized';
+  sp.recognizedBy = actor === 'instructor' ? 'instructor' : actor;
+  const who = state.seats.find((s) => s.id === sp.seatId);
+  log(state, now, `${who?.studentId ? state.students[who.studentId].name : sp.seatId} ${pass ? 'passed over' : 'recognized'} on ${bill.num}`);
+  return state;
+}
+
+// The instructor scores a speech from the queue (or passes on it). A member need not be
+// recognized first: the instructor can recognize and score in one step.
 export function scoreSpeech(state0, { speechId, quality }, now = 0) {
   const state = clone(state0);
   const sp = (state.speeches ?? []).find((x) => x.id === speechId);
-  if (!sp || sp.status !== 'pending') throw new GameError('That speaker is not waiting in the queue');
+  if (!sp || !['pending', 'recognized'].includes(sp.status)) throw new GameError('That speaker is not waiting in the queue');
   if (quality === null || quality === 'skip') {
     sp.status = 'not-called';
     return state;
@@ -586,6 +618,44 @@ export function bypassCommittee(state0, seatId, billId) {
   return state;
 }
 
+// ---------- Floor schedule (Majority Leader) ----------
+
+// Bills on the floor (or waiting on a rule) in the order the Majority Leader set; any not yet
+// placed follow in bill order.
+export function floorSchedule(state) {
+  const order = state.floorOrder ?? [];
+  const onFloor = state.bills.filter((b) => b.stage === 'floor' || b.stage === 'reported');
+  const rank = (b) => { const i = order.indexOf(b.id); return i === -1 ? 1e6 + state.bills.indexOf(b) : i; };
+  return onFloor.sort((a, b) => rank(a) - rank(b)).map((b) => b.id);
+}
+
+export function setFloorOrder(state0, actor, billIds, now = 0) {
+  const state = clone(state0);
+  if (actor !== 'instructor' && seatOf(state, actor).role !== 'majority-leader') throw new GameError('The Majority Leader sets the floor schedule', 403);
+  const current = floorSchedule(state);
+  const ids = (billIds ?? []).filter((id) => current.includes(id));
+  state.floorOrder = [...ids, ...current.filter((id) => !ids.includes(id))];
+  log(state, now, `Floor schedule: ${state.floorOrder.map((id) => billOf(state, id).num).join(', ')}`);
+  return state;
+}
+
+// ---------- Motion to recommit (Minority Leader) ----------
+
+// Once per bill, before the passage vote, the Minority Leader can move to send a floor bill
+// back to committee. The instructor then opens a 'recommit' vote.
+export function moveToRecommit(state0, actor, billId, now = 0) {
+  const state = clone(state0);
+  if (actor !== 'instructor' && seatOf(state, actor).role !== 'minority-leader') throw new GameError('Only the Minority Leader offers the motion to recommit', 403);
+  const bill = billOf(state, billId);
+  if (bill.stage !== 'floor') throw new GameError('Only a bill on the floor can be recommitted');
+  if (bill.recommit) throw new GameError(`A motion to recommit ${bill.num} has already been made`);
+  if (state.votes.some((v) => v.billId === billId && v.kind === 'floor')) throw new GameError('The passage vote has already been taken');
+  bill.recommit = { status: 'pending', by: actor };
+  bill.history.push({ cycle: state.cycle, text: 'Minority Leader moves to recommit' });
+  log(state, now, `Motion to recommit ${bill.num}`);
+  return state;
+}
+
 // ---------- Capital ----------
 
 export function spendCapital(state0, seatId, { billId, targetSeat, steps = 1 }) {
@@ -664,10 +734,12 @@ export function openVote(state0, { billId, kind, amendment, amendmentId, positio
     amendment = { position: pos, author: am.author, id: am.id };
   }
   const bill = billOf(state, billId);
-  const need = { committee: 'committee', floor: 'floor', amendment: ['committee', 'floor'], override: 'vetoed' }[kind];
+  const need = { committee: 'committee', floor: 'floor', amendment: ['committee', 'floor'], override: 'vetoed', recommit: 'floor' }[kind];
   if (!need) throw new GameError('Unknown vote kind');
   if (![need].flat().includes(bill.stage)) throw new GameError(`${bill.num} is not at a stage for a ${kind} vote`);
   if (bill.position === null || bill.position === undefined) throw new GameError(`Score ${bill.num} on the left-right scale before any vote`);
+  if (kind === 'recommit' && bill.recommit?.status !== 'pending') throw new GameError(`No motion to recommit ${bill.num} is pending`);
+  if (kind === 'floor' && bill.recommit?.status === 'pending') throw new GameError('Vote on the motion to recommit first');
   if (kind === 'amendment') {
     if (bill.stage === 'floor' && bill.rule === 'closed') throw new GameError('Closed rule: no floor amendments');
     const used = state.votes.filter((v) => v.billId === billId && v.kind === 'amendment' && v.stage === 'floor').length;
@@ -720,8 +792,16 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
   const ctx = ctxFor(state, { voteId: vote.id, favors, speech, pressure });
   const base = vote.kind === 'amendment'
     ? { ...bill, position: vote.amendment.position, statusQuo: bill.position } // amendment vs the bill as it stands
-    : bill;
-  const subject = { ...base, cues: effectiveCues(state, base, { forAmendment: vote.kind === 'amendment' }) };
+    : vote.kind === 'recommit'
+      ? { ...bill, position: bill.statusQuo ?? 0, statusQuo: bill.position } // yes = keep current policy for now
+      : bill;
+  let cues = effectiveCues(state, vote.kind === 'recommit' ? bill : base, { forAmendment: vote.kind === 'amendment' });
+  if (vote.kind === 'recommit') {
+    // Each party reads the motion as a vote against the bill: cues flip.
+    const flip = (o) => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k, -v]));
+    cues = { ...cues, chair: flip(cues.chair), leader: flip(cues.leader) };
+  }
+  const subject = { ...base, cues };
 
   let tally;
   if (vote.members) tally = { ...committeeVote({ seats: state.seats }, subject, ctx, ballots) };
@@ -762,6 +842,15 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
       resolveSenateAndPresident(state, bill);
       creditLeaders(state, bill, tally);
     }
+  } else if (vote.kind === 'recommit') {
+    bill.recommit.status = passed ? 'adopted' : 'rejected';
+    if (passed) {
+      bill.stage = 'committee';
+      bill.rule = null;
+      lapseAmendments(state, bill, 'floor');
+      bill.history.push({ cycle: state.cycle, text: `Recommitted to committee ${tally.yes}-${tally.no}` });
+      bump(state, roleSeat(state, 'minority-leader'), 'influence', 4, `the House recommitted ${bill.num}`);
+    } else bill.history.push({ cycle: state.cycle, text: `Motion to recommit failed ${tally.yes}-${tally.no}` });
   } else if (vote.kind === 'override') {
     applyApproval(state, bill, tally.ballots, 3);
     // An override needs two-thirds of the Senate as well.
@@ -1266,16 +1355,17 @@ function rebalanceCommittee(state, key) {
   const rand = mulberry32(state.seed + state.cycle * 101 + key.length);
   for (const party of [maj, min]) {
     const members = state.seats.filter((s) => s.committees.includes(key) && s.party === party);
-    // Too many: drop bot members without a post on this committee.
+    // Too many: drop bot members without a post here, the ones on the most committees first,
+    // and never a bot's only committee.
     let extra = members.length - want[party];
-    for (const m of members.filter((x) => !x.studentId && !x.role?.endsWith(`-${key}`))) {
+    for (const m of members.filter((x) => !x.studentId && !x.role?.endsWith(`-${key}`) && x.committees.length > 1).sort((a, b) => b.committees.length - a.committees.length)) {
       if (extra <= 0) break;
       m.committees = m.committees.filter((k) => k !== key);
       extra--;
     }
     // Too few: add bots of that party, the ones on the fewest committees first.
     let short = want[party] - members.length;
-    const pool = state.seats.filter((x) => x.party === party && !x.committees.includes(key) && !x.studentId && x.roleOrder == null);
+    const pool = state.seats.filter((x) => x.party === party && !x.committees.includes(key) && !x.studentId);
     while (short > 0 && pool.length) {
       const fewest = Math.min(...pool.map((x) => x.committees.length));
       const light = pool.filter((x) => x.committees.length === fewest);
@@ -1287,6 +1377,7 @@ function rebalanceCommittee(state, key) {
   }
   // Post-holders always sit on their committee.
   for (const s of state.seats) if (s.role?.endsWith(`-${key}`) && !s.committees.includes(key)) s.committees.push(key);
+  placeIdleBots(state.seats);
 }
 
 const TITLES = {
@@ -1340,6 +1431,7 @@ export function viewFor(state, seatId) {
     history: state.history,
     majorityParty: state.majorityParty,
     congress: state.congress ?? 1,
+    floorSchedule: floorSchedule(state),
     elections: { held: electionsHeld(state), next: electionsHeld(state) < MAX_ELECTIONS ? electionType(state) : null, gameOver: !!state.gameOver },
     settings: { passThreshold: state.settings.passThreshold, overrideThreshold: state.settings.overrideThreshold, presidentParty: state.settings.presidentParty ?? (state.settings.presidentIdeal < 0 ? 'D' : 'R'), electionType: state.settings.electionType ?? 'midterm' },
     seats,

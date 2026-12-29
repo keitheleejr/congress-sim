@@ -238,7 +238,7 @@ export function generateChamber({ seed = 2027, settings = DEFAULT_SETTINGS, role
     const need = { [maj]: majCount, [min]: c.size - majCount };
     for (const m of members) need[m.party]--;
     for (const party of [maj, min]) {
-      const pool = seats.filter((x) => x.party === party && !x.committees.includes(key) && x.roleOrder == null);
+      const pool = seats.filter((x) => x.party === party && !x.committees.includes(key));
       for (let k = 0; k < need[party] && pool.length; k++) {
         const fewest = Math.min(...pool.map((x) => x.committees.length));
         const light = pool.filter((x) => x.committees.length === fewest);
@@ -249,7 +249,19 @@ export function generateChamber({ seed = 2027, settings = DEFAULT_SETTINGS, role
     }
   }
 
+  placeIdleBots(seats);
   return { seats, settings: s, rules: { ...STARTING_RULES }, majorityParty: maj, minorityParty: min };
+}
+
+// Every bot sits on at least one committee: a bot left without one joins the smallest
+// committee that hears bills (a committee may run a seat or two over its size).
+export function placeIdleBots(seats) {
+  const size = (k) => seats.filter((x) => x.committees.includes(k)).length;
+  for (const x of seats) {
+    if (x.studentId || x.committees.length) continue;
+    const k = BILL_COMMITTEES.reduce((a, b) => (size(b) < size(a) ? b : a));
+    x.committees.push(k);
+  }
 }
 
 // ---------- Voting ----------

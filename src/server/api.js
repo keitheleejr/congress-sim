@@ -118,6 +118,9 @@ export async function handle(req, { store, env, now = Date.now() }) {
           case 'cue': return G.setCue(state, seatId, body.billId, body.cue);
           case 'rule': return G.setRule(state, seatId, body.billId, body.rule);
           case 'bypass': return G.bypassCommittee(state, seatId, body.billId);
+          case 'recognize': return G.recognizeSpeaker(state, seatId, body.speechId, { pass: !!body.pass }, now);
+          case 'floor-order': return G.setFloorOrder(state, seatId, body.billIds, now);
+          case 'recommit': return G.moveToRecommit(state, seatId, body.billId, now);
           case 'spend': return G.spendCapital(state, seatId, body);
           default: throw new G.GameError(`Unknown action ${body.type}`);
         }
@@ -196,6 +199,9 @@ export async function handle(req, { store, env, now = Date.now() }) {
             case 'cue': return G.setCue(state, body.seatId, body.billId, body.cue);
             case 'rule': return G.setRule(state, 'instructor', body.billId, body.rule);
             case 'score': return G.scoreBill(state, body.billId, body.position, now);
+            case 'recognize': return G.recognizeSpeaker(state, 'instructor', body.speechId, { pass: !!body.pass }, now);
+            case 'floor-order': return G.setFloorOrder(state, 'instructor', body.billIds, now);
+            case 'recommit': return G.moveToRecommit(state, 'instructor', body.billId, now);
             case 'score-speech': return G.scoreSpeech(state, { speechId: body.speechId, quality: body.quality }, now);
             case 'release-card': {
               const card = D.deckCard(body.cardId);

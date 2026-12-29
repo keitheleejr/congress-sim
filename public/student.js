@@ -89,7 +89,7 @@ function render() {
   const ag = me?.agenda;
   if (ag) {
     ac.classList.remove('hidden');
-    const dir = (p) => (p.dir > 0 ? 'moves policy right' : p.dir < 0 ? 'moves policy left' : 'either direction');
+    const dir = (p) => (p.dir > 0 ? 'Kept by a law from this committee that moves policy right' : p.dir < 0 ? 'Kept by a law from this committee that moves policy left' : 'Kept by any law from this committee');
     ac.innerHTML = `<div class="between"><h2>What I ran on</h2><span class="muted">${esc(ag.districtType.replace('-', ' '))} district</span></div>
       <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:0">
         <div class="stat"><div class="k">Fiscal issues</div><div class="v" style="font-size:16px">${esc(ag.fiscal.label)}</div></div>
@@ -97,8 +97,8 @@ function render() {
       </div>
       <p class="muted" style="margin:10px 0 0">Fiscal: taxes, spending, regulation. Social: immigration, schools, guns, abortion, civil rights.</p>
       <h3 style="margin-top:14px;font-size:15px">My promises to the district</h3>
-      <ul style="margin:6px 0 0;padding-left:18px;font-size:14px">${ag.promises.map((p) => `<li style="margin:6px 0"><b>${esc(p.text)}</b><div class="muted">${esc(COMMITTEE_LABELS[p.committee])} · any law that ${dir(p)}${p.kept ? ` · <span class="delta-up">kept ${p.kept}×</span>` : ''}${p.broken ? ` · <span class="delta-down">voted against ${p.broken}×</span>` : ''}</div></li>`).join('')}</ul>
-      <p class="muted" style="margin:10px 0 0">Voting yes on a law that delivers one: +6 Good policy and +2 approval. Voting no on a bill that would: −2 approval.</p>`;
+      <ul style="margin:6px 0 0;padding-left:18px;font-size:14px">${ag.promises.map((p) => `<li style="margin:6px 0"><b>${esc(p.text)}</b><div class="muted">${esc(COMMITTEE_LABELS[p.committee])} · ${dir(p)}${p.kept ? ` · <span class="delta-up">kept ${p.kept}×</span>` : ''}${p.broken ? ` · <span class="delta-down">voted against ${p.broken}×</span>` : ''}</div></li>`).join('')}</ul>
+      <p class="muted" style="margin:10px 0 0">When a bill that keeps one of these promises becomes law, voting for it earns you 6 Good policy points and 2 points of approval back home. Voting against a bill that would keep one costs you 2 points of approval.</p>`;
   } else ac.classList.add('hidden');
 
   // Weights (cycle 1 only, until set)
@@ -143,6 +143,8 @@ function renderRest() {
   renderOutcomes();
   renderMoodAlert(mySeat);
   renderMembers();
+  renderRecognize(mySeat);
+  renderFloor(mySeat);
   renderWhip(mySeat);
   renderScale(me);
   renderBills(mySeat);
@@ -296,6 +298,64 @@ function renderSpeech(mySeat) {
 function sponsorControls(bill, mySeat) {
   if (view.phase !== 'introduction' || bill.stage !== 'committee' || bill.sponsor !== mySeat?.id) return '';
   return `<div class="row" style="margin-top:6px"><button class="btn small" data-edit="${bill.id}" type="button">Revise</button><button class="btn small danger" data-withdraw="${bill.id}" type="button">Withdraw</button></div>`;
+}
+
+// ---------- Floor powers ----------
+
+// Speaker (floor) and committee chairs (markup): recognize members waiting to speak.
+function renderRecognize(mySeat) {
+  const card = $('recognize-card');
+  const r = mySeat?.role ?? '';
+  const billOfId = (id) => view.bills.find((b) => b.id === id);
+  const mine = (view.speeches ?? []).filter((x) => ['pending', 'recognized'].includes(x.status)).filter((x) => {
+    const b = billOfId(x.billId);
+    return x.scope === 'committee' ? r === `chair-${b?.committee}` : r === 'speaker';
+  });
+  if (!mine.length) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  if (inUse(card)) return;
+  const name = (id) => seatName(id);
+  const what = (x) => { const b = billOfId(x.billId); const a = x.amendmentId ? (view.amendments ?? []).find((y) => y.id === x.amendmentId) : null; return a ? `amendment to ${b?.num} (“${a.note}”)` : `${b?.num} ${b?.title}`; };
+  card.innerHTML = `<div class="between"><h2>${r === 'speaker' ? 'Members seeking recognition' : 'Members seeking recognition in markup'}</h2><span class="muted">${r === 'speaker' ? 'You hold the gavel' : 'You chair the committee'}</span></div>
+    <p class="muted" style="margin:0 0 6px">Call on members in any order, or pass them over. Your instructor scores each speech once it's given.</p>
+    ${mine.sort((a, b) => (a.at ?? 0) - (b.at ?? 0)).map((x) => `<div class="between" style="border-top:1px solid var(--line-soft);padding:9px 0;align-items:center">
+      <div><b>${esc(name(x.seatId))}</b> <span class="muted">wants to speak</span> <b style="color:${x.stance > 0 ? 'var(--good)' : 'var(--warn)'}">${x.stance > 0 ? 'for' : 'against'}</b> ${esc(what(x))}</div>
+      ${x.status === 'recognized' ? '<span class="pill reported">Recognized</span>' : `<div class="row" style="flex-wrap:nowrap"><button class="btn small primary" type="button" data-rec="${x.id}">Recognize</button><button class="btn small" type="button" data-pass="${x.id}">Pass over</button></div>`}
+    </div>`).join('')}`;
+  card.querySelectorAll('[data-rec]').forEach((b) => (b.onclick = () => act({ type: 'recognize', speechId: b.dataset.rec }, 'Recognized')));
+  card.querySelectorAll('[data-pass]').forEach((b) => (b.onclick = () => act({ type: 'recognize', speechId: b.dataset.pass, pass: true }, 'Passed over')));
+}
+
+// The floor schedule is public. The Majority Leader orders it; the Minority Leader can move
+// to recommit a bill before its passage vote.
+function renderFloor(mySeat) {
+  const card = $('floor-card');
+  const ids = view.floorSchedule ?? [];
+  if (!ids.length) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  if (inUse(card)) return;
+  const r = mySeat?.role ?? '';
+  const isML = r === 'majority-leader';
+  const isMinL = r === 'minority-leader';
+  const passageHeld = (id) => view.votes.some((v) => v.billId === id && v.kind === 'floor');
+  card.innerHTML = `<div class="between"><h2>Floor schedule</h2><span class="muted">${isML ? 'You set the order' : isMinL ? 'You can move to recommit' : 'Set by the Majority Leader'}</span></div>
+    ${ids.map((id, i) => {
+      const b = view.bills.find((x) => x.id === id);
+      const mtr = b.recommit ? ` <span class="pill ${b.recommit.status === 'adopted' ? 'failed' : b.recommit.status === 'rejected' ? 'withdrawn' : 'reported'}">Motion to recommit ${b.recommit.status === 'pending' ? 'pending' : b.recommit.status}</span>` : '';
+      return `<div class="between" style="border-top:1px solid var(--line-soft);padding:9px 0;align-items:center">
+        <div><span class="muted">${i + 1}.</span> <b>${esc(b.num)}</b> ${esc(b.title)} <span class="muted">· ${b.stage === 'reported' ? 'waiting on a rule' : `${b.rule ?? ''} rule`}</span>${mtr}</div>
+        <div class="row" style="flex-wrap:nowrap">
+          ${isML ? `<button class="btn small" type="button" data-up="${id}" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(b.num)} up">▲</button><button class="btn small" type="button" data-down="${id}" ${i === ids.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(b.num)} down">▼</button>` : ''}
+          ${isMinL && b.stage === 'floor' && !b.recommit && !passageHeld(id) ? `<button class="btn small" type="button" data-mtr="${id}">Motion to recommit</button>` : ''}
+        </div></div>`;
+    }).join('')}
+    ${isMinL ? '<p class="muted" style="margin:8px 0 0">A motion to recommit sends a bill back to committee if a majority agrees. You get one per bill, before its passage vote.</p>' : ''}`;
+  const move = (id, d) => { const o = [...ids]; const i = o.indexOf(id); [o[i], o[i + d]] = [o[i + d], o[i]]; act({ type: 'floor-order', billIds: o }, 'Schedule updated'); };
+  card.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => move(b.dataset.up, -1)));
+  card.querySelectorAll('[data-down]').forEach((b) => (b.onclick = () => move(b.dataset.down, 1)));
+  card.querySelectorAll('[data-mtr]').forEach((b) => (b.onclick = () => {
+    if (confirm('Move to recommit? The House votes on your motion before it votes on the bill.')) act({ type: 'recommit', billId: b.dataset.mtr }, 'Motion to recommit offered');
+  }));
 }
 
 // ---------- Whip count (party leaders on floor votes; chair and ranking member in committee) ----------

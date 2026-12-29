@@ -19,7 +19,7 @@ test('chamber has 100 seats, exact majority, bot posts and 30 student seats', ()
   assert.ok(student.every((s) => ['frontliner', 'hardliner', 'problem-solver', 'member'].includes(s.role)));
   const first13 = student.slice(0, 13);
   assert.equal(first13.filter((s) => s.party === 'R').length, 7, 'an odd class tips to the majority');
-  assert.ok(student.every((s) => s.committees.length === 0), 'student seats start with no committee');
+  assert.ok(chamber.seats.every((s) => s.committees.length >= 1), 'every seat (bots, for now) sits on a committee');
 });
 
 test('every committee has its chair and the right size', async () => {
