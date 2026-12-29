@@ -37,12 +37,12 @@
           <div><label for="maj-party">Majority party</label><select id="maj-party"><option value="R">Republicans</option><option value="D">Democrats</option></select></div>
           <div><label for="maj-size">Majority seats (of 100)</label><input id="maj-size" type="number" min="51" max="80" value="54"></div>
           <div><label for="generic-ballot">Generic ballot: majority lead</label><input id="generic-ballot" type="number" min="-20" max="20" value="0"></div>
-          <div><label for="pres-party">President's party</label><select id="pres-party"><option value="R">Republican</option><option value="D">Democrat</option></select></div>
-          <div><label for="pres-approval">President's approval (%)</label><input id="pres-approval" type="number" min="20" max="80" value="45"></div>
-          <input type="hidden" id="election-type" value="midterm">
           <div><label for="sen-party">Senate majority</label><select id="sen-party"><option value="R">Republicans</option><option value="D">Democrats</option></select></div>
           <div><label for="sen-size">Senate majority seats (of 100)</label><input id="sen-size" type="number" min="50" max="80" value="53"></div>
           <div><label for="filibuster">Filibuster</label><select id="filibuster"><option value="on">On (60 votes)</option><option value="off">Off (simple majority)</option></select></div>
+          <div><label for="pres-party">President's party</label><select id="pres-party"><option value="R">Republican</option><option value="D">Democrat</option></select></div>
+          <div><label for="pres-approval">President's approval (%)</label><input id="pres-approval" type="number" min="20" max="80" value="45"></div>
+          <input type="hidden" id="election-type" value="midterm">
         </div>
         <p class="muted" style="margin:6px 0 0">Match the real House when you set up a semester. Bots hold the majority's leadership posts and chairs; the President's party decides which bills get vetoed and shapes the end-of-semester election. Every bill that leaves the House goes to a simulated Senate of 100: it waters down bills that can't reach 60 votes (51 with the filibuster off), and its majority leader won't take up bills the Senate majority opposes. The national mood leans the Senate slightly toward whichever party voters favor. A veto override needs two-thirds of both chambers.</p>
         <label for="seed">Chamber seed <span class="muted">(any whole number; the same seed gives the same chamber)</span></label>
