@@ -77,8 +77,8 @@ function render() {
     $('reform').innerHTML = Object.entries(state.reforms).map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('');
   }
   $('adopted').innerHTML = state.adoptedReforms.length
-    ? `Adopted: ${state.adoptedReforms.map((id) => esc(state.reforms[id])).join('; ')} · index ${state.centralization}`
-    : `No reforms yet · index ${state.centralization}`;
+    ? `Adopted: ${state.adoptedReforms.map((id) => esc(state.reforms[id])).join('; ')}`
+    : `No reforms yet`;
 
   // Event targets
   if (!inUse($('event-form'))) {

@@ -67,6 +67,7 @@ function render() {
     $('who').textContent = `${f.name} · former member`;
   }
   if (mySeat) {
+    $('seat-card').className = `card seat-card seat-${mySeat.party}`;
     $('seat-card').innerHTML = `
       <div class="between"><h2>My seat</h2><span class="muted">${esc(roleLabel(mySeat.role))}</span></div>
       <p style="margin:8px 0 0;font-weight:600">${esc(mySeat.districtName)} · <span class="party-${mySeat.party}">${mySeat.party === 'R' ? 'Republican' : 'Democrat'}</span></p>
