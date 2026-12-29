@@ -116,4 +116,4 @@ dialog::backdrop { background: rgba(16, 25, 34, .55); }
 @media (max-width: 600px) { .out-grid { grid-template-columns: 1fr; } }
 /* Column headings stay in view while a long table scrolls inside its box. */
 #members thead th { position: sticky; top: 0; z-index: 1; background: var(--tint); box-shadow: inset 0 -1px 0 var(--line); }
-.whip-all thead th { position: sticky; top: 0; z-index: 1; background: var(--tint); box-shadow: inset 0 -1px 0 var(--line); }
+#whip-card .whip-all thead th, .whip-all thead th { position: sticky; top: 0; z-index: 1; background: var(--tint); box-shadow: inset 0 -1px 0 var(--line); }

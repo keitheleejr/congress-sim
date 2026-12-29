@@ -1365,6 +1365,7 @@ export function viewFor(state, seatId) {
       kind: me.kind ?? null,
       agenda: me.agenda ?? null,
       elections: myStudent?.elections ?? [],
+      whipBills: whipBillsFor(state, me.id),
       favors: Object.fromEntries(Object.entries(state.favors).map(([b, f]) => [b, f])),
       outcomes: state.phase === 'outcomes' ? cycleSummary(state, me.id) : null,
     } : null,
@@ -1373,11 +1374,20 @@ export function viewFor(state, seatId) {
 
 // ---------- Whip count ----------
 
-export const WHIP_ROLES = ['speaker', 'majority-leader', 'minority-leader']; // leaders whip
+export const WHIP_ROLES = ['speaker', 'majority-leader', 'minority-leader']; // leaders whip the floor
 
+// Who sees a bill's whip count: the three party leaders while it is headed for (or on) the
+// floor, and the committee's chair and ranking member while it is in committee.
 export function canWhip(state, seatId, bill) {
   const seat = seatOf(state, seatId);
-  return bill.sponsor === seatId || WHIP_ROLES.includes(seat.role) || seat.role === `chair-${bill.committee}` || seat.role === `ranking-${bill.committee}`;
+  if (bill.stage === 'committee') return seat.role === `chair-${bill.committee}` || seat.role === `ranking-${bill.committee}`;
+  if (['reported', 'floor', 'vetoed'].includes(bill.stage)) return WHIP_ROLES.includes(seat.role);
+  return false;
+}
+
+// The bills a seat may whip right now.
+export function whipBillsFor(state, seatId) {
+  return state.bills.filter((b) => b.position !== null && b.position !== undefined && canWhip(state, seatId, b)).map((b) => b.id);
 }
 
 // Projected floor (or committee, while the bill is in committee) count for one bill.

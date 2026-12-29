@@ -143,6 +143,7 @@ function renderRest() {
   renderOutcomes();
   renderMoodAlert(mySeat);
   renderMembers();
+  renderWhip(mySeat);
   renderScale(me);
   renderBills(mySeat);
   renderResults();
@@ -297,8 +298,64 @@ function sponsorControls(bill, mySeat) {
   return `<div class="row" style="margin-top:6px"><button class="btn small" data-edit="${bill.id}" type="button">Revise</button><button class="btn small danger" data-withdraw="${bill.id}" type="button">Withdraw</button></div>`;
 }
 
+// ---------- Whip count (party leaders on floor votes; chair and ranking member in committee) ----------
+
+let whipBill = null;
+let whipFilter = 'all';
+const WHIP_FILTERS = {
+  all: { label: 'All members', test: () => true },
+  yes: { label: 'Projected yes', test: (m) => m.vote === 'yes' },
+  no: { label: 'Projected no', test: (m) => m.vote === 'no' },
+  soft: { label: 'Soft: lean yes or lean no', test: (m) => (m.vote === 'yes' && !m.firm) || (m.vote === 'no' && m.steps > 0 && m.steps <= 5) },
+  students: { label: 'Students', test: (m) => m.student },
+};
+async function renderWhip(mySeat) {
+  const card = $('whip-card');
+  const ids = view.me?.whipBills ?? [];
+  if (!mySeat || !ids.length) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  if (inUse(card)) return;
+  if (!ids.includes(whipBill)) whipBill = ids[0];
+  let w;
+  try { w = await api(`whip?bill=${whipBill}`, { code }); } catch { card.classList.add('hidden'); return; }
+  if (inUse(card)) return;
+  const bills = ids.map((id) => view.bills.find((b) => b.id === id)).filter(Boolean);
+  const bill = bills.find((b) => b.id === whipBill);
+  const lean = (l) => (l > 0 ? `R+${l}` : l < 0 ? `D+${-l}` : 'even');
+  const spare = w.yes - w.need;
+  const gettable = w.members.filter((m) => m.vote === 'no' && m.steps > 0 && m.steps <= 5).sort((a, b) => a.cost - b.cost);
+  const senate = w.senate && w.scope === 'floor'
+    ? `<p style="margin:8px 0 0"><b>If it passes the House:</b> ${w.senate.outcome === 'passed' ? `the Senate passes it as written (needs ${w.senate.needed}).` : w.senate.outcome === 'amended' ? `the Senate cuts it back to ${fmtPos(w.senate.position)} to reach ${w.senate.needed} votes.` : 'the Senate majority leader won\'t bring it up.'}</p>` : '';
+  card.innerHTML = `<div class="between"><h2>Whip count <span class="muted" style="font-weight:400;font-size:13px">${w.scope === 'committee' ? 'committee vote' : 'floor vote'} · only you and your counterparts see this</span></h2>
+      <select id="whip-pick" aria-label="Bill to whip" style="width:auto;min-width:240px">${bills.map((b) => `<option value="${b.id}" ${b.id === whipBill ? 'selected' : ''}>${esc(b.num)} ${esc(b.title)}</option>`).join('')}</select></div>
+    <div class="stat-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:0">
+      <div class="stat"><div class="k">Bots yes</div><div class="v">${w.yes}</div></div>
+      <div class="stat"><div class="k">Bots no</div><div class="v">${w.no}</div></div>
+      <div class="stat"><div class="k">Students</div><div class="v">${w.students}</div></div>
+      <div class="stat"><div class="k">Needed</div><div class="v">${w.need}</div></div>
+    </div>
+    <p style="margin:10px 0 0">${spare >= 0 ? `<b>${spare} to spare</b> before counting students.` : `<b>${-spare} short</b> before counting students.`} <span class="muted">${esc(bill?.num ?? '')} sits at ${fmtPos(bill?.position)}. Projections leave out last-minute wobble, so call it within two or three votes.</span></p>
+    ${senate}
+    <h3 style="margin-top:16px;font-size:15px">Gettable no votes</h3>
+    <div class="scroll"><table><thead><tr><th>Member</th><th>Party</th><th>Steps</th><th>Cost</th><th></th></tr></thead><tbody>
+      ${gettable.slice(0, 10).map((m) => `<tr><td>${esc(m.districtName)} <span class="muted">${lean(m.lean)}</span>${m.favors ? ` <span class="muted">· ${m.favors} bought</span>` : ''}</td><td class="party-${m.party}">${m.party}</td><td>${m.steps}</td><td>${m.cost}</td><td style="text-align:right"><button class="btn small" type="button" data-whip-lean="${m.id}">Lean on</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No one within five steps.</td></tr>'}
+    </tbody></table></div>
+    <div class="between" style="margin-top:16px"><h3 style="font-size:15px">Every member</h3>
+      <select id="whip-filter" aria-label="Show members" style="width:auto">${Object.entries(WHIP_FILTERS).map(([k, f]) => `<option value="${k}" ${k === whipFilter ? 'selected' : ''}>${f.label}</option>`).join('')}</select></div>
+    <div class="scroll whip-all" style="max-height:380px;overflow:auto;margin-top:6px"><table><thead><tr><th>Member</th><th>Party</th><th>Ideology</th><th>Projected</th><th>To flip</th></tr></thead><tbody>
+      ${w.members.filter(WHIP_FILTERS[whipFilter].test).sort((a, b) => (a.ideology ?? 0) - (b.ideology ?? 0)).map((m) => `<tr>
+        <td>${m.student ? `<b>${esc(m.name)}</b> · ` : ''}${esc(m.districtName)} <span class="muted">${lean(m.lean)}</span></td>
+        <td class="party-${m.party}">${m.party}</td><td>${fmtPos(m.ideology)}</td>
+        <td>${m.student ? '<span class="muted">student</span>' : m.vote === 'yes' ? (m.firm ? '<b>Yes</b>' : 'Lean yes') : m.steps > 0 && m.steps <= 5 ? 'Lean no' : '<b>No</b>'}</td>
+        <td class="muted">${m.student ? 'whip in person' : m.vote === 'no' ? (m.steps > 0 && m.steps <= 5 ? `${m.steps} step${m.steps === 1 ? '' : 's'} · ${m.cost}` : 'out of reach') : '—'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No one.</td></tr>'}
+    </tbody></table></div>`;
+  $('whip-pick').onchange = (e) => { whipBill = e.target.value; e.target.blur(); renderWhip(mySeat); };
+  $('whip-filter').onchange = (e) => { whipFilter = e.target.value; e.target.blur(); renderWhip(mySeat); };
+  card.querySelectorAll('[data-whip-lean]').forEach((b) => (b.onclick = () => openLean(b.dataset.whipLean, whipBill)));
+}
+
 // "Lean on" opens a pop-up to spend capital on one member for one bill.
-function openLean(seatId) {
+function openLean(seatId, billId = null) {
   const s = view.seats.find((x) => x.id === seatId);
   const live = view.bills.filter((b) => b.cycle === view.cycle && ['committee', 'reported', 'floor'].includes(b.stage));
   if (!s || !view.me || !live.length) return;
@@ -324,6 +381,7 @@ function openLean(seatId) {
     $('lean-dlg').close();
     act({ type: 'spend', billId: $('lean-bill').value, targetSeat: s.id, steps }, 'Capital spent');
   };
+  if (billId && live.some((b) => b.id === billId)) $('lean-bill').value = billId;
   $('lean-dlg').showModal();
   $('lean-bill').focus();
 }

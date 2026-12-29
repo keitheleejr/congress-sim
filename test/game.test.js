@@ -227,7 +227,8 @@ test('whip count projects the floor and prices persuadable members', async () =>
   const w = whipCount(g, 'HR1');
   assert.equal(w.scope, 'committee');
   assert.equal(w.yes + w.no + w.students, w.members.length);
-  assert.ok(canWhip(g, speaker, g.bills[0]));
+  assert.ok(!canWhip(g, speaker, g.bills[0]), 'leaders whip floor votes, not committee votes');
+  assert.ok(canWhip(g, seatByRole(g, 'chair-agriculture'), g.bills[0]));
   assert.ok(!canWhip(g, seatByRole(g, 'frontliner'), g.bills[0]));
   // Buying the cheapest persuadable no should turn it into a projected yes.
   g.bills[0].stage = 'floor';

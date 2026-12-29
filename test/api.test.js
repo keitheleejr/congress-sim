@@ -94,13 +94,28 @@ test('student cannot use an instructor-only action', async () => {
   assert.equal(r.status, 400);
 });
 
-test('students cannot see the whip count', async () => {
+test('leaders whip floor votes; chairs and ranking members whip committee votes', async () => {
   const store = memoryStore();
   const c = client(store);
   await c.admin({ type: 'new-game', roster });
-  const code = (await c.adminGet('roster')).data[0].joinCode;
-  const r = await handle(new Request('http://x/api/whip?bill=HR1', { headers: { 'x-join-code': code } }), { store, env });
-  assert.equal(r.status, 404);
+  const ro = (await c.adminGet('roster')).data;
+  const st0 = (await c.adminGet('state')).data;
+  const majStudent = ro.find((r) => r.party === st0.majorityParty);
+  const minStudent = ro.find((r) => r.party !== st0.majorityParty);
+  const other = ro.find((r) => r !== majStudent && r !== minStudent);
+  await c.admin({ type: 'assign-role', seatId: majStudent.seatId, role: 'chair-agriculture' });
+  await c.admin({ type: 'assign-role', seatId: minStudent.seatId, role: 'minority-leader' });
+  await c.admin({ type: 'advance' });
+  const bot = st0.seats.find((s) => s.role === 'speaker');
+  await c.admin({ type: 'introduce', sponsor: bot.id, bill: { title: 'Farm bill', committee: 'agriculture', description: 'x', position: 0.2 } });
+  const whip = (code) => handle(new Request('http://x/api/whip?bill=HR1', { headers: { 'x-join-code': code } }), { store, env });
+  assert.equal((await whip(majStudent.joinCode)).status, 200, 'the chair whips it in committee');
+  assert.equal((await whip(minStudent.joinCode)).status, 403, 'leaders wait for the floor');
+  assert.equal((await whip(other.joinCode)).status, 403);
+  assert.deepEqual((await c.state(majStudent.joinCode)).data.me.whipBills, ['HR1']);
+  await c.admin({ type: 'send-to-floor', billId: 'HR1' });
+  assert.equal((await whip(minStudent.joinCode)).status, 200, 'the minority leader whips the floor vote');
+  assert.equal((await whip(majStudent.joinCode)).status, 403, 'the chair is done once it leaves committee');
 });
 
 test('instructor files a bill for a bot, scored, straight to the floor', async () => {
