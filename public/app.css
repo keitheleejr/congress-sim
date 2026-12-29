@@ -38,8 +38,6 @@ button, input, select, textarea { font: inherit; }
 .side { flex: 1 1 300px; max-width: 390px; display: flex; flex-direction: column; gap: 16px; }
 .main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .card { background: var(--card); border: 1px solid rgba(20,35,58,.06); border-radius: 14px; padding: 20px 22px; box-shadow: 0 1px 2px rgba(20,35,58,.06), 0 6px 18px rgba(20,35,58,.07); }
-/* A brass tick marks each card's title. */
-.card > h2:first-child::before, .card > .between:first-child > h2::before, .card > .between:first-child > div > h2::before { content: ''; display: inline-block; width: 4px; height: 17px; border-radius: 2px; background: var(--brass); margin-right: 10px; vertical-align: -2px; }
 .card > h2:first-child, .card > .between:first-child { margin: -20px -22px 16px; padding: 14px 22px; background: linear-gradient(180deg, #F2F6FB, #E9EFF6); border-bottom: 1px solid var(--line); border-radius: 14px 14px 0 0; align-items: center; }
 /* The student's seat card wears their party's color. */
 .seat-card.seat-R { background: linear-gradient(150deg, #8E2B2B 0%, #B5403D 100%); }
@@ -52,7 +50,7 @@ button, input, select, textarea { font: inherit; }
 .seat-card.seat-R .bar, .seat-card.seat-D .bar { background: rgba(255,255,255,.22); }
 .seat-card.seat-R .bar > div, .seat-card.seat-D .bar > div { background: #fff; }
 .seat-card.seat-R > .between:first-child, .seat-card.seat-D > .between:first-child { background: rgba(0,0,0,.14); border-bottom-color: rgba(255,255,255,.16); }
-.seat-card.seat-R h2::before, .seat-card.seat-D h2::before { background: #fff !important; }
+.seat-card.seat-R .delta-up, .seat-card.seat-D .delta-up, .seat-card.seat-R .delta-down, .seat-card.seat-D .delta-down { color: #fff; }
 .card.alert { background: #FFF4E8; border-color: #F0C9A6; box-shadow: inset 4px 0 0 #D9822B, 0 6px 18px rgba(20,35,58,.07); }
 .card.notice { background: #EAF2FC; border-color: #C3D5EE; box-shadow: inset 4px 0 0 var(--accent), 0 6px 18px rgba(20,35,58,.07); }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
