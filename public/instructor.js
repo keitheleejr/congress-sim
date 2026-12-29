@@ -1,4 +1,4 @@
-import { api, toast, esc, fmtPos, roleLabel, COMMITTEE_LABELS, STAGE_LABELS, ballotLabel } from './shared.js';
+import { api, toast, esc, fmtPos, roleLabel, seatTitle, COMMITTEE_LABELS, ALL_POSTS, STAGE_LABELS, ballotLabel } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
 let key = sessionStorage.getItem('cs-key');
@@ -53,12 +53,17 @@ function render() {
   if (!state) { $('status').textContent = 'No game yet'; return; }
 
   const pres = state.settings.presidentParty ?? (state.settings.presidentIdeal < 0 ? 'D' : 'R');
-  $('status').textContent = `Cycle ${state.cycle} · ${pub.phaseLabel} · R ${state.seats.filter((s) => s.party === 'R').length}, D ${state.seats.filter((s) => s.party === 'D').length} · ${state.majorityParty === 'R' ? 'Republican' : 'Democratic'} majority · ${pres === 'R' ? 'Republican' : 'Democratic'} President${state.senate ? ` · Senate ${state.senate.majorityParty} ${state.senate.seats[state.senate.majorityParty]}-${100 - state.senate.seats[state.senate.majorityParty]}${state.senate.filibuster ? '' : ', no filibuster'}` : ''}`;
-  const etype = state.settings.electionType ?? 'midterm';
+  $('status').textContent = `Congress ${state.congress ?? 1} · Cycle ${state.cycle} · ${pub.phaseLabel} · R ${state.seats.filter((s) => s.party === 'R').length}, D ${state.seats.filter((s) => s.party === 'D').length} · ${state.majorityParty === 'R' ? 'Republican' : 'Democratic'} majority · ${pres === 'R' ? 'Republican' : 'Democratic'} President${state.senate ? ` · Senate ${state.senate.majorityParty} ${state.senate.seats[state.senate.majorityParty]}-${100 - state.senate.seats[state.senate.majorityParty]}${state.senate.filibuster ? '' : ', no filibuster'}` : ''}`;
+  const held = electionsHeld();
+  const etype = nextElectionType();
   const ename = etype === 'general' ? 'general election' : 'midterm';
-  $('election-title').textContent = etype === 'general' ? 'General election' : 'Midterm election';
+  const final = held === 1;
+  $('election-title').textContent = held >= 2 ? 'Elections' : `${etype === 'general' ? 'General election' : 'Midterm election'} (${held === 0 ? 'first of two' : 'final'})`;
   $('midterm').textContent = `Hold the ${ename}`;
-  $('midterm-context').textContent = `The game ends with the ${ename}. ${state.majorityParty === 'R' ? 'Republicans' : 'Democrats'} hold the majority; the President is a ${pres === 'R' ? 'Republican' : 'Democrat'}. ${etype === 'midterm' ? `In a midterm the President's party usually loses ground, so the suggested swing starts 2 points against the ${pres === state.majorityParty ? 'majority' : 'minority'}.` : 'In a presidential year the President\'s approval carries the swing, with no built-in penalty.'} Adjust it for real-world news if you like.`;
+  $('midterm').closest('.row').classList.toggle('hidden', held >= 2);
+  $('swing').closest('.card').querySelector('label[for="swing"]')?.classList.toggle('hidden', held >= 2);
+  $('swing').classList.toggle('hidden', held >= 2);
+  $('midterm-context').textContent = held >= 2 ? 'Both elections are done and the game is over. Download final scores below.' : `${final ? `This election ends the game: students who lose leave the House with their scores locked.` : `This election opens Congress ${(state.congress ?? 1) + 1}. Students who lose come back as freshmen in a seat their party picked up, and lose any post; you reassign posts and committees afterward.`} ${state.majorityParty === 'R' ? 'Republicans' : 'Democrats'} hold the majority; the President is a ${pres === 'R' ? 'Republican' : 'Democrat'}. ${etype === 'midterm' ? `In a midterm the President's party usually loses ground, so the suggested swing starts 2 points against the ${pres === state.majorityParty ? 'majority' : 'minority'}.` : 'In a presidential year the President\'s approval carries the swing, with no built-in penalty.'} Adjust it for real-world news if you like.`;
   $('phase-line').textContent = `Now: ${pub.phaseLabel}`;
   $('advance').textContent = NEXT[state.phase];
 
@@ -88,10 +93,11 @@ function render() {
 
   renderPosts();
   const m = state.midterm;
-  $('midterm-result').innerHTML = m
-    ? `<b>${(state.settings.electionType ?? 'midterm') === 'general' ? 'General election' : 'Midterm'} (cycle ${m.cycle}):</b> R ${m.counts.R ?? 0}, D ${m.counts.D ?? 0}${m.flipped ? ` — majority flipped to ${state.majorityParty}` : (m.counts.R === m.counts.D ? ' — a tie; the sitting majority keeps control' : ' — no change in majority')}. ${m.results.filter((r) => !r.won).length} seats changed hands.<br>
-      <b>Students:</b> ${Object.values(state.students).filter((st) => st.election).map((st) => `${esc(st.name)} ${st.election.won ? 'reelected' : '<b style="color:var(--warn)">defeated</b>'} (${Math.round(st.election.odds * 100)}% odds)`).join('; ')}<br>
-      <button class="btn small" type="button" id="dl-scores" style="margin-top:8px">Final scores (CSV)</button><br>${(m.changes ?? []).map(esc).join('<br>')}`
+  const last = (state.elections ?? []).at(-1) ?? m;
+  $('midterm-result').innerHTML = last
+    ? `<b>${(last.type ?? state.settings.electionType ?? 'midterm') === 'general' ? 'General election' : 'Midterm'} (cycle ${last.cycle}):</b> R ${last.counts.R ?? 0}, D ${last.counts.D ?? 0}${last.flipped ? ` — majority flipped to ${state.majorityParty}` : (last.counts.R === last.counts.D ? ' — a tie; the sitting majority keeps control' : ' — no change in majority')}. ${last.results.filter((r) => !r.won).length} seats changed hands.<br>
+      <b>Students:</b> ${Object.values(state.students).filter((st) => st.election).map((st) => `${esc(st.name)} ${st.election.won ? 'reelected' : `<b style="color:var(--warn)">defeated</b>${st.election.newDistrict ? ` (back as freshman, ${esc(st.election.newDistrict)})` : ''}`} (${Math.round(st.election.odds * 100)}% odds)`).join('; ')}<br>
+      <button class="btn small" type="button" id="dl-scores" style="margin-top:8px">${held >= 2 ? 'Final scores' : 'Scores'} (CSV)</button><br>${(last.changes ?? []).map(esc).join('<br>')}`
     : '';
 
   if ($('dl-scores')) $('dl-scores').onclick = () => download('scores', 'congress-sim-final-scores.csv');
@@ -99,9 +105,11 @@ function render() {
 }
 
 const POSTS = {
-  maj: ['speaker', 'majority-leader', 'chair-appropriations', 'chair-agriculture', 'chair-foreign-affairs'],
-  min: ['minority-leader', 'ranking-appropriations', 'ranking-agriculture', 'ranking-foreign-affairs'],
+  maj: ALL_POSTS.filter((r) => r === 'speaker' || r === 'majority-leader' || r.startsWith('chair-')),
+  min: ALL_POSTS.filter((r) => r === 'minority-leader' || r.startsWith('ranking-')),
 };
+const electionsHeld = () => (state.elections?.length ?? (state.midterm ? 1 : 0));
+const nextElectionType = () => { const first = state.settings.electionType ?? 'midterm'; return electionsHeld() % 2 === 0 ? first : first === 'general' ? 'midterm' : 'general'; };
 
 function renderPosts() {
   const card = $('ar-post').closest('.card');
@@ -109,7 +117,7 @@ function renderPosts() {
   const vacant = [...POSTS.maj, ...POSTS.min].filter((r) => !holder(r));
   $('vacancies').innerHTML = vacant.length ? `<b>Vacant:</b> ${vacant.map((r) => esc(roleLabel(r))).join(', ')}` : 'Every leadership and committee post is filled.';
   if (inUse(card)) return;
-  const all = [...POSTS.maj, ...POSTS.min];
+  const all = ALL_POSTS;
   $('ar-post').innerHTML = all.map((r) => {
     const h = holder(r);
     return `<option value="${r}">${esc(roleLabel(r))} — ${h ? esc(seatLabel(h)) : 'vacant'}</option>`;
@@ -121,7 +129,7 @@ function fillSeatChoices() {
   const role = $('ar-post').value;
   const party = POSTS.maj.includes(role) ? state.majorityParty : state.majorityParty === 'R' ? 'D' : 'R';
   const seats = state.seats.filter((s) => s.party === party).sort((a, b) => (b.studentId ? 1 : 0) - (a.studentId ? 1 : 0) || Math.abs(b.lean) - Math.abs(a.lean));
-  $('ar-seat').innerHTML = seats.map((s) => `<option value="${s.id}">${esc(seatLabel(s))}${s.role ? ` · ${esc(roleLabel(s.role))}` : ''}</option>`).join('');
+  $('ar-seat').innerHTML = seats.map((s) => `<option value="${s.id}">${esc(seatLabel(s))}${s.studentId || ALL_POSTS.includes(s.role) ? ` · ${esc(seatTitle(s))}` : ''}</option>`).join('');
 }
 
 async function renderMood() {
@@ -368,22 +376,28 @@ function renderRoster() {
     const ss = state.studentScores?.[st.id];
     const sc = ss ? ss.goals : { reelection: 0, policy: 0, influence: 0 };
     return `<tr>
-      <td style="min-width:150px"><b>${esc(st.name)}</b><div class="muted">${s ? `${esc(s.districtName)} · lean ${s.lean > 0 ? 'R+' + s.lean : 'D+' + -s.lean}` : `Lost ${esc(st.election?.districtName ?? 'their seat')} in the ${(state.settings.electionType ?? 'midterm') === 'general' ? 'general election' : 'midterm'}`}</div></td>
+      <td style="min-width:150px"><b>${esc(st.name)}</b><div class="muted">${s ? `${esc(s.districtName)} · lean ${s.lean > 0 ? 'R+' + s.lean : 'D+' + -s.lean}` : `Lost ${esc(st.election?.districtName ?? 'their seat')} in the ${st.election?.type === 'general' ? 'general election' : 'midterm'}`}</div></td>
       <td style="font-family:ui-monospace,monospace;font-size:15px">${esc(st.joinCode)}</td>
-      <td>${s ? `<span class="party-${s.party}">${s.party}</span> · ${esc(roleLabel(s.role))}${s.committees.length ? `<div class="muted">${s.committees.map((c) => COMMITTEE_LABELS[c]).join(', ')}</div>` : ''}` : '—'}</td>
-      <td>${sc.reelection} / ${sc.policy} / ${sc.influence} · <b>${ss?.total ?? 0}</b><div class="muted">${st.weights ? `${st.weights.reelection}-${st.weights.policy}-${st.weights.influence}` : 'weights not set'}${st.election ? ` · ${st.election.won ? 'reelected' : 'defeated'}` : ''}</div></td>
+      <td style="min-width:220px">${s ? `<span class="party-${s.party}">${s.party}</span> · ${esc(seatTitle(s))}
+        <div style="margin-top:4px">${s.committees.map((c) => `<span class="pill" style="display:inline-flex;gap:4px;align-items:center;margin:2px 4px 2px 0">${esc(COMMITTEE_LABELS[c])}${s.role === `chair-${c}` ? ' (chair)' : s.role === `ranking-${c}` ? ' (ranking)' : `<button type="button" data-cm-remove="${c}" data-seat="${s.id}" aria-label="Take ${esc(st.name)} off ${esc(COMMITTEE_LABELS[c])}" style="border:none;background:none;cursor:pointer;padding:0 2px;font-weight:700;color:var(--muted)">×</button>`}</span>`).join('') || '<span class="muted">No committees yet</span>'}</div>
+        <select data-cm-add="${s.id}" aria-label="Add ${esc(st.name)} to a committee" style="min-height:32px;margin-top:4px;font-size:13px;padding:4px 8px"><option value="">Add to committee…</option>${Object.entries(COMMITTEE_LABELS).filter(([k]) => !s.committees.includes(k)).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select>` : '—'}</td>
+      <td>${sc.reelection} / ${sc.policy} / ${sc.influence} · <b>${ss?.total ?? 0}</b><div class="muted">${st.weights ? `${st.weights.reelection}-${st.weights.policy}-${st.weights.influence}` : 'weights not set'}${(st.elections ?? (st.election ? [st.election] : [])).map((e) => ` · ${e.won ? 'won' : 'lost'} ${e.type === 'general' ? 'general' : 'midterm'}`).join('')}</div></td>
       <td>${state.capital[st.seatId] ?? '—'}</td>
-      <td style="min-width:330px"><div class="row" style="flex-wrap:nowrap">
+      <td style="min-width:150px"><div class="row" style="flex-direction:column;align-items:stretch;gap:6px">
         ${s ? `<button class="btn small ${s.controller === 'autopilot' ? 'on' : ''}" data-auto="${s.id}" data-on="${s.controller !== 'autopilot'}" type="button">${s.controller === 'autopilot' ? 'Autopilot on' : 'Autopilot'}</button>` : ''}
-        <select class="small" data-move="${st.id}" aria-label="Move ${esc(st.name)} to another role" style="min-height:34px;width:130px"><option value="">Move to…</option>${openSeats.map((o) => `<option value="${o.id}">${esc(roleLabel(o.role))} (${o.party}, ${o.districtName})</option>`).join('')}</select>
+        <select class="small" data-move="${st.id}" aria-label="Move ${esc(st.name)} to another role" style="min-height:34px;font-size:13px;padding:4px 8px"><option value="">Move to…</option>${openSeats.map((o) => `<option value="${o.id}">${esc(roleLabel(o.role))} (${o.party}, ${o.districtName})</option>`).join('')}</select>
         <button class="btn small danger" data-remove="${st.id}" data-name="${esc(st.name)}" type="button">Remove</button>
       </div></td></tr>`;
   });
-  t.innerHTML = `<thead><tr><th>Student</th><th>Join code</th><th>Role</th><th>Reelection / policy / influence · total</th><th>Capital</th><th></th></tr></thead><tbody>${rows.join('')}</tbody>`;
+  t.innerHTML = `<thead><tr><th>Student</th><th>Join code</th><th>Post and committees</th><th>Reelection / policy / influence · total</th><th>Capital</th><th></th></tr></thead><tbody>${rows.join('')}</tbody>`;
   t.querySelectorAll('[data-auto]').forEach((b) => (b.onclick = () => admin({ type: 'autopilot', seatId: b.dataset.auto, on: b.dataset.on === 'true' }, 'Updated')));
   t.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = () => {
     if (confirm(`Remove ${b.dataset.name}? Their seat goes to a bot.`)) admin({ type: 'remove-student', studentId: b.dataset.remove }, 'Student removed');
   }));
+  t.querySelectorAll('[data-cm-add]').forEach((sel) => (sel.onchange = () => {
+    if (sel.value) admin({ type: 'committee-add', seatId: sel.dataset.cmAdd, committee: sel.value }, 'Committee added');
+  }));
+  t.querySelectorAll('[data-cm-remove]').forEach((b) => (b.onclick = () => admin({ type: 'committee-remove', seatId: b.dataset.seat, committee: b.dataset.cmRemove }, 'Committee removed')));
   t.querySelectorAll('[data-move]').forEach((sel) => (sel.onchange = () => {
     if (sel.value) admin({ type: 'move-student', studentId: sel.dataset.move, toSeatId: sel.value }, 'Student moved');
   }));
@@ -393,7 +407,7 @@ function renderBotForm() {
   const form = $('bot-form');
   if (inUse(form)) return;
   const keep = $('bb-sponsor').value;
-  const posts = ['speaker', 'majority-leader', 'minority-leader', 'chair-appropriations', 'ranking-appropriations', 'chair-agriculture', 'ranking-agriculture', 'chair-foreign-affairs', 'ranking-foreign-affairs'];
+  const posts = ALL_POSTS;
   const bots = state.seats.filter((s) => s.controller !== 'student' && !s.studentId);
   const leaders = posts.map((r) => bots.find((s) => s.role === r)).filter(Boolean);
   const rest = bots.filter((s) => !leaders.includes(s)).sort((a, b) => a.ideology - b.ideology);
@@ -502,8 +516,9 @@ $('lcr-file').onclick = () => {
     admin({ type: 'introduce', bill: { title: `Continuing Appropriations Act (${n} cycle${n > 1 ? 's' : ''})`, committee: 'appropriations', kind: 'cr', crCycles: n, description: `Keeps the government funded at current levels for ${n} cycle${n > 1 ? 's' : ''}. Offered by the Appropriations chair at the request of leadership.` } }, 'CR filed');
 };
 $('midterm').onclick = () => {
-  const ename = (state.settings.electionType ?? 'midterm') === 'general' ? 'general election' : 'midterm';
-  if (confirm(`Hold the ${ename} now? This ends the game: seats may change hands, and defeated students lose their seats.`)) admin({ type: 'midterm', swingToMajority: +$('swing').value }, `${ename[0].toUpperCase() + ename.slice(1)} held`);
+  const ename = nextElectionType() === 'general' ? 'general election' : 'midterm';
+  const final = electionsHeld() === 1;
+  if (confirm(final ? `Hold the ${ename} now? This ends the game: defeated students lose their seats for good.` : `Hold the ${ename} now? Seats will change hands. Defeated students come back as freshmen in new districts and lose their posts; then you reorganize the House.`)) admin({ type: 'midterm', swingToMajority: +$('swing').value }, `${ename[0].toUpperCase() + ename.slice(1)} held`);
 };
 $('export').onclick = () => download('export', `congress-sim-roll-calls-cycle${state.cycle}.csv`);
 $('scores-csv').onclick = () => download('scores', `congress-sim-scores-cycle${state.cycle}.csv`);

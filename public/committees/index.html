@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>House Committees · Congress Sim</title>
+<meta name="description" content="The eleven House committees used in Congress Sim, and what each one is responsible for.">
+<link rel="stylesheet" href="/app.css">
+<style>
+  body { background: var(--ground); }
+  .hero { background: var(--band); color: #fff; padding: 52px 24px 92px; }
+  .hero .inner { max-width: 852px; margin: 0 auto; }
+  .page { max-width: 900px; margin: 0 auto; }
+  .hero .eyebrow { color: #9FB3C8; font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  .hero h1 { font-size: 42px; line-height: 1.1; margin-top: 10px; }
+  .hero p { color: #D6DEE6; font-size: 18px; max-width: 700px; margin: 16px 0 0; line-height: 1.55; }
+  .page { padding: 0 24px 64px; margin-top: -56px; }
+  .list { display: grid; gap: 14px; }
+  .committee { background: #fff; border-radius: 14px; padding: 20px 24px; box-shadow: 0 1px 2px rgba(20,35,58,.06), 0 6px 18px rgba(20,35,58,.07); display: grid; grid-template-columns: 44px 1fr; gap: 4px 16px; }
+  .committee .n { grid-row: span 2; width: 44px; height: 44px; border-radius: 12px; background: var(--tint); color: var(--accent-ink); font: 700 18px 'Space Grotesk', sans-serif; display: flex; align-items: center; justify-content: center; }
+  .committee h2 { font-size: 21px; }
+  .committee p { margin: 4px 0 0; font-size: 15.5px; line-height: 1.6; }
+  .committee .tags { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; grid-column: 2; }
+  .committee .tags span { font-size: 12.5px; background: var(--tint); color: var(--accent-ink); border-radius: 999px; padding: 3px 10px; }
+  .committee.special .n { background: #FBF1DE; color: #7A5414; }
+  .note { margin-top: 26px; color: var(--muted); font-size: 15px; line-height: 1.6; }
+  footer { border-top: 1px solid var(--line); padding: 20px 24px; color: var(--muted); font-size: 14px; text-align: center; }
+  @media (max-width: 600px) { .hero h1 { font-size: 32px; } .committee { grid-template-columns: 1fr; } .committee .n { display: none; } .committee .tags { grid-column: 1; } }
+</style>
+</head>
+<body>
+<header class="hero"><div class="inner">
+  <div class="eyebrow">Congress Sim · POLS 3210</div>
+  <h1>House Committees</h1>
+  <p>Most of the work of the House happens in committee. These are the eleven committees in our chamber, in alphabetical order. Each has a chair from the majority party, a ranking member from the minority, and eleven members split by party.</p>
+</div></header>
+
+<main class="page">
+  <div class="list">
+    <section class="committee"><div class="n">1</div><h2>Agriculture</h2>
+      <p>Farm policy and rural America: crop and livestock programs, farm credit, conservation on farmland, rural development, and the food assistance programs that make up most of the farm bill. When other countries answer U.S. tariffs by targeting farm goods, this is where relief for farmers starts.</p>
+      <div class="tags"><span>Farm bill</span><span>SNAP</span><span>Rural development</span><span>Farm relief</span></div></section>
+
+    <section class="committee"><div class="n">2</div><h2>Appropriations</h2>
+      <p>The power of the purse. Appropriations writes the annual spending bills that fund every federal agency, plus the continuing resolutions that keep the government open when those bills are late. In our House it also sets the overall budget. If funding runs out, the government shuts down.</p>
+      <div class="tags"><span>Spending bills</span><span>Continuing resolutions</span><span>Budget</span><span>Shutdowns</span></div></section>
+
+    <section class="committee"><div class="n">3</div><h2>Armed Services and Foreign Affairs</h2>
+      <p>America's role in the world. This committee oversees the military and the defense budget, foreign aid, treaties, sanctions, arms sales and relations with other countries. It also handles veterans' benefits, health care and services, folding in the work of the Veterans' Affairs Committee.</p>
+      <div class="tags"><span>Military</span><span>Foreign aid</span><span>Sanctions</span><span>Veterans</span></div></section>
+
+    <section class="committee"><div class="n">4</div><h2>Education and Workforce</h2>
+      <p>Schools, colleges and jobs. The committee handles federal K-12 programs, student loans and college aid, job training, the minimum wage, workplace safety, pensions and labor unions.</p>
+      <div class="tags"><span>K-12</span><span>Student loans</span><span>Wages</span><span>Labor</span></div></section>
+
+    <section class="committee"><div class="n">5</div><h2>Energy and Commerce</h2>
+      <p>One of the broadest committees in the House. It covers energy production and the power grid, health care (including Medicaid and prescription drugs), consumer protection, telecommunications and broadband, and the environment.</p>
+      <div class="tags"><span>Energy</span><span>Health care</span><span>Broadband</span><span>Consumer protection</span></div></section>
+
+    <section class="committee"><div class="n">6</div><h2>Homeland Security</h2>
+      <p>Keeping the country safe at home: border security and immigration enforcement, airport and port security, disaster response through FEMA, and defending the power grid, pipelines and computer networks from attack.</p>
+      <div class="tags"><span>Border</span><span>Immigration enforcement</span><span>FEMA</span><span>Cybersecurity</span></div></section>
+
+    <section class="committee special"><div class="n">7</div><h2>Rules</h2>
+      <p>The traffic cop of the House. Rules hears no bills of its own. Instead, it decides how every bill reaches the floor: how long debate lasts and whether members can offer amendments (an open rule), only certain amendments (structured), or none (closed). In our game the Rules chair sets the rule for each bill that clears committee, unless the House votes to hand that power to the Speaker. The majority holds a lopsided share of its seats.</p>
+      <div class="tags"><span>Open rules</span><span>Structured rules</span><span>Closed rules</span><span>The Speaker's committee</span></div></section>
+
+    <section class="committee"><div class="n">8</div><h2>Science, Space, and Technology</h2>
+      <p>Federal research and innovation: NASA, the National Science Foundation, federal labs, weather forecasting and climate research, and the race with other countries for new technology like AI and semiconductors.</p>
+      <div class="tags"><span>NASA</span><span>Research</span><span>Weather</span><span>Tech competition</span></div></section>
+
+    <section class="committee"><div class="n">9</div><h2>Small Business</h2>
+      <p>Main Street. The committee oversees the Small Business Administration and its loans, federal contracts for small firms, and the regulations and costs, including tariffs, that fall hardest on small businesses.</p>
+      <div class="tags"><span>SBA loans</span><span>Contracting</span><span>Regulation</span></div></section>
+
+    <section class="committee"><div class="n">10</div><h2>Transportation and Infrastructure</h2>
+      <p>Highways, bridges, airports, railroads, transit, ports, pipelines and water systems. Its bills are where members fight for projects back home, which makes it one of the most popular assignments in the House.</p>
+      <div class="tags"><span>Roads and bridges</span><span>Transit</span><span>Aviation</span><span>Water</span></div></section>
+
+    <section class="committee special"><div class="n">11</div><h2>Ways and Means</h2>
+      <p>The oldest committee in the House and the one that raises the money. The Constitution says revenue bills must start in the House, and they start here: taxes, tariffs and trade deals, Social Security, Medicare and unemployment benefits. Any bill that changes tariff policy belongs to Ways and Means.</p>
+      <div class="tags"><span>Taxes</span><span>Tariffs and trade</span><span>Social Security</span><span>Medicare</span></div></section>
+  </div>
+
+  <p class="note">Our committees combine some of the real House's. Appropriations also does the Budget Committee's work, and Armed Services and Foreign Affairs also covers Veterans' Affairs. Students hold the leadership and committee posts (chair for the majority party, ranking member for the minority), and each also sits as a regular member on a second committee. Posts students don't hold stay with simulated members. See <a href="/overview/">how Congress Sim works</a> for the rest of the game.</p>
+</main>
+
+<footer>Congress Sim was built for Dr. Keith Lee's Congress course at Valdosta State University.</footer>
+</body>
+</html>

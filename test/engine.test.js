@@ -12,18 +12,20 @@ test('chamber has 100 seats, exact majority, bot posts and 30 student seats', ()
   assert.equal(chamber.seats.length, 100);
   assert.equal(chamber.seats.filter((s) => s.party === 'R').length, 54);
   const posts = chamber.seats.filter((s) => s.role && s.roleOrder === null);
-  assert.equal(posts.length, 9);
+  assert.equal(posts.length, 25);
   assert.ok(posts.some((s) => s.role === 'speaker' && s.party === 'R'));
   const student = chamber.seats.filter((s) => s.roleOrder !== null && s.roleOrder !== undefined).sort((a, b) => a.roleOrder - b.roleOrder);
   assert.equal(student.length, 30);
   assert.ok(student.every((s) => ['frontliner', 'hardliner', 'problem-solver', 'member'].includes(s.role)));
-  const first14 = student.slice(0, 14);
-  assert.equal(first14.filter((s) => s.party === 'R').length, 7);
-  assert.equal(new Set(first14.map((s) => s.studentCommittee)).size, 3);
+  const first13 = student.slice(0, 13);
+  assert.equal(first13.filter((s) => s.party === 'R').length, 7, 'an odd class tips to the majority');
+  assert.ok(student.every((s) => s.committees.length === 0), 'student seats start with no committee');
 });
 
-test('every committee has its chair and the right size', () => {
-  for (const [key, size] of [['appropriations', 13], ['agriculture', 13], ['foreign-affairs', 13]]) {
+test('every committee has its chair and the right size', async () => {
+  const { COMMITTEES } = await import('../src/engine/engine.js');
+  assert.equal(Object.keys(COMMITTEES).length, 11);
+  for (const [key, size] of Object.keys(COMMITTEES).map((k) => [k, 11])) {
     const members = chamber.seats.filter((s) => s.committees.includes(key));
     assert.equal(members.length, size, key);
     assert.ok(members.some((s) => s.role === `chair-${key}`), `${key} chair`);
@@ -86,8 +88,8 @@ test('favors move a persuadable bot', () => {
 test('committee markup uses committee members only', () => {
   const bill = { id: 'HR7', committee: 'agriculture', position: 0.2, statusQuo: 0, cues: { chair: { R: 1, D: -1 } } };
   const t = committeeVote(chamber, bill, ctx());
-  assert.equal(t.members.length, 13);
-  assert.equal(t.yes + t.no + t.notVoting + t.present, 13);
+  assert.equal(t.members.length, 11);
+  assert.equal(t.yes + t.no + t.notVoting + t.present, 11);
 });
 
 test('Senate moderates bills outside the pivots; President vetoes far bills', () => {

@@ -39,7 +39,9 @@ test('a full cycle over HTTP, with simultaneous bill introductions', async () =>
 
   const roster2 = (await c.adminGet('roster')).data;
   const byRole = (role) => roster2.find((r) => r.role === role);
-  const chair = roster2.find((r) => r.committee === 'agriculture') ?? roster2[0];
+  const chair = roster2[0];
+  assert.equal((await c.admin({ type: 'committee-add', seatId: chair.seatId, committee: 'agriculture' })).status, 200);
+  assert.equal((await c.admin({ type: 'committee-add', seatId: chair.seatId, committee: 'agriculture' })).status, 400);
   assert.equal((await c.join(chair.joinCode)).data.name, chair.name);
   assert.equal((await c.join('NOPE00')).status, 401);
 
@@ -108,7 +110,7 @@ test('instructor files a bill for a bot, scored, straight to the floor', async (
   await c.admin({ type: 'advance' });
   const st = (await c.adminGet('state')).data;
   const speaker = st.seats.find((s) => s.role === 'speaker');
-  const r = await c.admin({ type: 'introduce', sponsor: speaker.id, startAt: 'floor', bill: { title: 'Leadership trade bill', committee: 'foreign-affairs', description: 'From the Speaker.', position: 0.3 } });
+  const r = await c.admin({ type: 'introduce', sponsor: speaker.id, startAt: 'floor', bill: { title: 'Leadership trade bill', committee: 'armed-services', description: 'From the Speaker.', position: 0.3 } });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const b = (await c.state()).data.bills.at(-1);
   assert.equal(b.sponsor, speaker.id);

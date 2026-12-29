@@ -24,15 +24,33 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 export const fmtPos = (p) => (p === null || p === undefined ? '—' : (p > 0 ? `+${Number(p).toFixed(2)}` : Number(p).toFixed(2)).replace('-', '−'));
 export const wordCount = (t) => (String(t ?? '').trim().match(/\S+/g) ?? []).length;
 
+// The eleven committees, alphabetical. Rules hears no bills.
+export const COMMITTEE_LABELS = {
+  agriculture: 'Agriculture',
+  appropriations: 'Appropriations',
+  'armed-services': 'Armed Services and Foreign Affairs',
+  'education-workforce': 'Education and Workforce',
+  'energy-commerce': 'Energy and Commerce',
+  'homeland-security': 'Homeland Security',
+  rules: 'Rules',
+  science: 'Science, Space, and Technology',
+  'small-business': 'Small Business',
+  transportation: 'Transportation and Infrastructure',
+  'ways-and-means': 'Ways and Means',
+};
+export const BILL_COMMITTEES = Object.keys(COMMITTEE_LABELS).filter((k) => k !== 'rules');
+export const LEADER_POSTS = ['speaker', 'majority-leader', 'minority-leader'];
+export const ALL_POSTS = [...LEADER_POSTS, ...Object.keys(COMMITTEE_LABELS).flatMap((c) => [`chair-${c}`, `ranking-${c}`])];
+export const isPost = (r) => ALL_POSTS.includes(r);
+
 export const ROLE_LABELS = {
-  speaker: 'Speaker', 'majority-leader': 'Majority Leader', 'majority-whip': 'Majority Whip',
-  'chair-appropriations': 'Appropriations Chair', 'chair-rules': 'Rules Chair', 'chair-agriculture': 'Agriculture Chair', 'chair-foreign-affairs': 'Foreign Affairs Chair',
-  'minority-leader': 'Minority Leader', 'minority-whip': 'Minority Whip',
-  'ranking-appropriations': 'Ranking Member, Appropriations', 'ranking-agriculture': 'Ranking Member, Agriculture', 'ranking-rules': 'Ranking Member, Rules', 'ranking-foreign-affairs': 'Ranking Member, Foreign Affairs',
+  speaker: 'Speaker', 'majority-leader': 'Majority Leader', 'minority-leader': 'Minority Leader',
+  ...Object.fromEntries(Object.entries(COMMITTEE_LABELS).flatMap(([k, name]) => [[`chair-${k}`, `${name} Chair`], [`ranking-${k}`, `Ranking Member, ${name}`]])),
   hardliner: 'Hardline faction', frontliner: 'Frontliner', 'problem-solver': 'Problem Solvers bloc', member: 'Member',
 };
 export const roleLabel = (r) => ROLE_LABELS[r] ?? 'Member';
-export const COMMITTEE_LABELS = { appropriations: 'Appropriations', agriculture: 'Agriculture', 'foreign-affairs': 'Foreign Affairs', rules: 'Rules' };
+// "Agriculture Chair · Frontliner" for a seat with a post, "Frontliner" otherwise.
+export const seatTitle = (seat) => (isPost(seat.role) ? `${roleLabel(seat.role)}${seat.kind && seat.kind !== 'member' ? ` · ${roleLabel(seat.kind)}` : ''}` : roleLabel(seat.kind ?? seat.role));
 export const STAGE_LABELS = {
   committee: 'In committee', reported: 'Reported', floor: 'On the floor', law: 'Law', failed: 'Failed', tabled: 'Tabled',
   vetoed: 'Vetoed', 'vetoed-final': 'Veto sustained', died: 'Died', withdrawn: 'Withdrawn',

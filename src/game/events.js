@@ -19,13 +19,13 @@ const BASE_DECK = [
   {
     id: 'strike-cuba', scope: 'national', title: 'The President orders strikes on targets in Cuba',
     text: 'Overnight strikes hit military sites in Cuba. The White House cites an imminent threat; critics say Congress was never consulted. Calls for a war powers vote grow.',
-    target: { type: 'all' }, publicApproval: -2, pressure: { committee: 'foreign-affairs', amount: 0.1 },
+    target: { type: 'all' }, publicApproval: -2, pressure: { committee: 'armed-services', amount: 0.1 },
     prompt: 'Does the House authorize, restrain, or stay silent? Someone may want to introduce a war powers resolution.',
   },
   {
     id: 'iran-outcry', scope: 'national', title: 'Public outcry over the Iran crisis',
     text: 'Protests spread after a week of escalation with Iran. Polls show most voters want Congress to weigh in, but they split on which way.',
-    target: { type: 'all' }, publicApproval: -3, pressure: { committee: 'foreign-affairs', amount: 0.1 },
+    target: { type: 'all' }, publicApproval: -3, pressure: { committee: 'armed-services', amount: 0.1 },
     prompt: 'Members feel pressure to act on Foreign Affairs bills this cycle. Which direction will the House move?',
   },
   {
@@ -38,13 +38,13 @@ const BASE_DECK = [
     id: 'markets-tumble', scope: 'national', title: 'Markets tumble as the tariff war widens',
     text: 'Stocks fall for a fifth straight day. Voters blame whoever is in charge.',
     target: { type: 'all' }, publicApproval: -4,
-    pressure: { committee: 'agriculture', amount: 0.05 },
+    pressure: { committee: 'ways-and-means', amount: 0.05 },
     prompt: 'The majority takes the hit. Does leadership change course?',
   },
   {
     id: 'court-tariffs', scope: 'national', title: 'Court strikes down the emergency tariffs',
     text: 'A federal appeals court rules the President exceeded his emergency trade powers. Unless Congress acts, the tariffs end in 30 days.',
-    target: { type: 'all' }, statusQuo: { committee: 'agriculture', shift: -0.15 },
+    target: { type: 'all' }, statusQuo: { committee: 'ways-and-means', shift: -0.15 },
     prompt: 'The status quo on trade just moved left. Should Congress write the tariffs into law, or let them lapse?',
   },
   {
@@ -68,7 +68,7 @@ const BASE_DECK = [
   {
     id: 'ally-aid', scope: 'national', title: 'An ally requests emergency military aid',
     text: 'A treaty ally asks for an emergency aid package after border clashes. The request lands on Foreign Affairs.',
-    target: { type: 'all' }, pressure: { committee: 'foreign-affairs', amount: 0.08 },
+    target: { type: 'all' }, pressure: { committee: 'armed-services', amount: 0.08 },
     prompt: 'Aid packages often ride on must-pass bills. Will anyone attach it to a funding bill?',
   },
   {
@@ -99,7 +99,7 @@ const BASE_DECK = [
     id: 'port-cyberattack', scope: 'national', title: 'Cyberattack shuts down major ports',
     text: 'A cyberattack halts operations at three major ports for four days. Officials suspect a foreign government.',
     target: { type: 'all' }, publicApproval: -2,
-    pressure: { committee: 'foreign-affairs', amount: 0.06 },
+    pressure: { committee: 'homeland-security', amount: 0.06 },
     prompt: 'Sanctions, retaliation, or defense spending? Foreign Affairs and Appropriations both have a claim.',
   },
   // ---------- National: funding ----------
@@ -141,7 +141,7 @@ const BASE_DECK = [
     id: 'urban-prices', scope: 'targeted', title: 'Urban districts protest rising prices',
     text: 'Rallies in several cities target tariffs on consumer goods. Organizers promise to remember in November.',
     target: { type: 'lean', party: 'D', min: 15 }, approval: -2,
-    pressure: { committee: 'agriculture', amount: 0.05, onTargets: true },
+    pressure: { committee: 'ways-and-means', amount: 0.05, onTargets: true },
     prompt: 'Safe-seat members face a mobilized base. Does that make them more or less willing to deal?',
   },
   {
@@ -166,7 +166,7 @@ const BASE_DECK = [
     id: 'base-expansion', scope: 'targeted', title: 'Pentagon announces base expansions',
     text: 'The Defense Department picks ten districts for base expansions worth thousands of jobs.',
     target: { type: 'random', count: 10, students: 1 }, approval: 3,
-    pressure: { committee: 'foreign-affairs', amount: 0.06, onTargets: true },
+    pressure: { committee: 'armed-services', amount: 0.06, onTargets: true },
     prompt: 'These members now have a stake in defense and foreign policy votes.',
   },
   {
@@ -219,7 +219,7 @@ export function resolveTargets(state, card) {
   if (t.type === 'hardliners') {
     const maj = state.majorityParty;
     const sign = maj === 'R' ? 1 : -1;
-    const named = seats.filter((s) => s.role === 'hardliner' && s.party === maj);
+    const named = seats.filter((s) => (s.kind ?? s.role) === 'hardliner' && s.party === maj);
     const extreme = seats.filter((s) => s.party === maj && !s.studentId && !named.includes(s))
       .sort((a, b) => sign * b.ideology - sign * a.ideology).slice(0, t.bots ?? 0);
     return [...named, ...extreme].map((s) => s.id);

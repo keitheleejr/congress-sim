@@ -125,7 +125,7 @@ export async function handle(req, { store, env, now = Date.now() }) {
         const { value } = await loadGame(store);
         return json(Object.values(value.students).map((s) => {
           const seat = value.seats.find((x) => x.id === s.seatId);
-          return { studentId: s.id, name: s.name, joinCode: s.joinCode, seatId: s.seatId, role: seat?.role ?? s.newRole, party: seat?.party, district: seat?.districtName, committee: seat?.studentCommittee ?? null, weightsSet: !!s.weights };
+          return { studentId: s.id, name: s.name, joinCode: s.joinCode, seatId: s.seatId, role: seat?.role ?? s.newRole, party: seat?.party, district: seat?.districtName, committees: seat?.committees ?? [], kind: seat?.kind ?? null, weightsSet: !!s.weights };
         }));
       }
       if (req.method === 'GET' && sub === 'export') {
@@ -221,9 +221,11 @@ export async function handle(req, { store, env, now = Date.now() }) {
             case 'remove-student': return G.removeStudent(state, body.studentId, now);
             case 'move-student': return G.moveStudent(state, body.studentId, body.toSeatId, now);
             case 'assign-role': return G.assignRole(state, body.seatId, body.role, now);
+            case 'committee-add': return G.joinCommittee(state, body.seatId, body.committee, now);
+            case 'committee-remove': return G.leaveCommittee(state, body.seatId, body.committee, now);
             case 'reform': return G.adoptReform(state, body.reformId, now);
             case 'event': return G.releaseEvent(state, body.card, now);
-            case 'midterm': return G.holdMidterm(state, { swingToMajority: body.swingToMajority ?? -2 }, now);
+            case 'midterm': case 'election': return G.holdElection(state, { swingToMajority: body.swingToMajority ?? -2 }, now);
             default: throw new G.GameError(`Unknown admin action ${body.type}`);
           }
         });

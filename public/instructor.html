@@ -29,7 +29,7 @@
   <div class="wrap" id="no-game" style="display:none">
     <section class="card" style="flex:1 1 520px;max-width:640px">
       <h2>Set up the game</h2>
-      <p class="muted">One name per line. Every student is a member: frontliners, hardliners, Problem Solvers and rank-and-file, alternating parties (7 R and 7 D for 14), each with a seat on Agriculture, Foreign Affairs or Appropriations. Bots hold the leadership and committee posts and give cues automatically; you can override any cue from the Bills table or hand a post to a student later. You can add, remove or move students at any time.</p>
+      <p class="muted">One name per line, in any order. The game shuffles the class into two equal parties (an odd student goes to the majority) and gives each student a district, a seat type (frontliner, hardliner, Problem Solver or rank-and-file) and an agenda. Bots hold all 25 posts (Speaker, both leaders, and a chair and ranking member on each of the 11 committees) and every committee seat at first. During the introduction session, hand out posts in "Assign a post" and committee seats in the Roster. You can add, remove or move students at any time.</p>
       <form id="new-form">
         <label for="roster">Roster</label>
         <textarea id="roster" placeholder="Ava Jones&#10;Ben Smith"></textarea>
@@ -39,7 +39,7 @@
           <div><label for="generic-ballot">Generic ballot: majority lead</label><input id="generic-ballot" type="number" min="-20" max="20" value="0"></div>
           <div><label for="pres-party">President's party</label><select id="pres-party"><option value="R">Republican</option><option value="D">Democrat</option></select></div>
           <div><label for="pres-approval">President's approval (%)</label><input id="pres-approval" type="number" min="20" max="80" value="45"></div>
-          <div><label for="election-type">Next election</label><select id="election-type"><option value="midterm">Midterm</option><option value="general">General (presidential year)</option></select></div>
+          <div><label for="election-type">First election</label><select id="election-type"><option value="midterm">Midterm (then a general)</option><option value="general">General (then a midterm)</option></select></div>
           <div><label for="sen-party">Senate majority</label><select id="sen-party"><option value="R">Republicans</option><option value="D">Democrats</option></select></div>
           <div><label for="sen-size">Senate majority seats (of 100)</label><input id="sen-size" type="number" min="50" max="80" value="53"></div>
           <div><label for="filibuster">Filibuster</label><select id="filibuster"><option value="on">On (60 votes)</option><option value="off">Off (simple majority)</option></select></div>
@@ -106,7 +106,7 @@
 
       <section class="card">
         <h2>Assign a post</h2>
-        <p class="muted">Bots hold these posts to start. Give one to a student (for example, after a caucus election) and that student sets the post's cues. Whoever held it becomes a rank-and-file member.</p>
+        <p class="muted">Bots hold all 25 posts to start. Give one to a student and that student sets its cues (and, for the Rules chair, the rule on each bill). Whoever held it goes back to being a rank-and-file member. A chair or ranking member joins that committee automatically; add their second committee in the Roster.</p>
         <label for="ar-post">Post</label><select id="ar-post"></select>
         <label for="ar-seat">Give it to</label><select id="ar-seat"></select>
         <div class="row" style="margin-top:10px"><button class="btn" id="ar-go" type="button">Assign</button></div>

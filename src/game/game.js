@@ -6,8 +6,9 @@ import {
   generateChamber, tallyVote, committeeVote, floorPasses, overridePasses, senateCheck, presidentCheck,
   approvalChange, applyReform, centralizationIndex, runMidterm, mulberry32, clamp, REFORMS,
   CAPITAL_PER_CYCLE, COMMITTEES, DEFAULT_SETTINGS, MAX_STUDENTS, whipProjection, speechEffects,
-  generateSenate, senateOutcome, senateOverride, senateMoodShift,
+  generateSenate, senateOutcome, senateOverride, senateMoodShift, capitalFor, BILL_COMMITTEES, committeeMajority,
 } from '../engine/engine.js';
+import { generateAgenda, promiseFits, PROMISE_POINTS } from './agenda.js';
 
 export class GameError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -64,7 +65,7 @@ export function newGame({ seed = 2027, roster = [], settings = {}, districts, no
   const chamber = generateChamber({ seed, settings: s0, districts });
   if (roster.length > MAX_STUDENTS) throw new GameError(`At most ${MAX_STUDENTS} students`);
   const students = {};
-  const capital = Object.fromEntries(chamber.seats.map((s) => [s.id, CAPITAL_PER_CYCLE[s.role] ?? CAPITAL_PER_CYCLE.default]));
+  const capital = Object.fromEntries(chamber.seats.map((s) => [s.id, capitalFor(s.role)]));
   const state = {
     version: 1,
     seed,
@@ -96,8 +97,18 @@ export function newGame({ seed = 2027, roster = [], settings = {}, districts, no
     history: [{ cycle: 0, centralization: centralizationIndex([]), billsPassed: 0, publicApproval: 45 }],
     publicApproval: 45,
     log: [],
+    congress: 1,
+    elections: [],
   };
-  for (const name of roster) seatStudent(state, name);
+  // Shuffle the roster so parties and seat types land at random. Seats alternate parties,
+  // so the class splits evenly and an odd student goes to the majority.
+  const order = [...roster];
+  const shuffle = mulberry32(seed * 13 + 7);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(shuffle() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  for (const name of order) seatStudent(state, name);
   log(state, now, 'Game created');
   return state;
 }
@@ -116,16 +127,34 @@ function seatStudent(state, name) {
   open.studentId = id;
   open.controller = 'student';
   state.students[id] = { id, name: n, seatId: open.id, joinCode: code, weights: null };
-  joinStudentCommittee(state, open);
+  open.agenda ??= generateAgenda(open, state.seed);
   return state.students[id];
 }
 
-// A student's seat joins its committee; a bot of the same party steps off to keep the ratio.
-function joinStudentCommittee(state, seat) {
-  const key = seat.studentCommittee;
-  if (!key || seat.committees.includes(key) || !state.settings) return;
+// ---------- Committee assignments (the instructor makes them) ----------
+
+// Put a member on a committee. A bot of the same party steps off to keep the ratio.
+export function joinCommittee(state0, seatId, key, now = 0) {
+  const state = clone(state0);
+  const seat = seatOf(state, seatId);
+  if (!COMMITTEES[key]) throw new GameError('No such committee');
+  if (seat.committees.includes(key)) throw new GameError(`Already on ${COMMITTEES[key].name}`);
   seat.committees.push(key);
   rebalanceCommittee(state, key);
+  log(state, now, `${describe(state, seat)} joins ${COMMITTEES[key].name}`);
+  return state;
+}
+
+// Take a member off a committee (not the committee they chair or rank on). A bot fills in.
+export function leaveCommittee(state0, seatId, key, now = 0) {
+  const state = clone(state0);
+  const seat = seatOf(state, seatId);
+  if (!seat.committees.includes(key)) throw new GameError(`Not on ${COMMITTEES[key]?.name ?? key}`);
+  if (seat.role === `chair-${key}` || seat.role === `ranking-${key}`) throw new GameError('Give the post to someone else first');
+  seat.committees = seat.committees.filter((k) => k !== key);
+  rebalanceCommittee(state, key);
+  log(state, now, `${describe(state, seat)} leaves ${COMMITTEES[key].name}`);
+  return state;
 }
 
 // Week-1 roster changes. Adding fills the next role in order; removing hands the seat to a bot.
@@ -167,7 +196,7 @@ export function moveStudent(state0, studentId, toSeatId, now = 0) {
   to.studentId = studentId;
   to.controller = 'student';
   st.seatId = to.id;
-  joinStudentCommittee(state, to);
+  to.agenda ??= generateAgenda(to, state.seed);
   log(state, now, `${st.name} moved to ${to.role}`);
   return state;
 }
@@ -205,7 +234,7 @@ export function advancePhase(state0, now = 0) {
 }
 
 function endCycle(state) {
-  for (const s of state.seats) state.capital[s.id] += CAPITAL_PER_CYCLE[s.role] ?? CAPITAL_PER_CYCLE.default;
+  for (const s of state.seats) state.capital[s.id] += capitalFor(s.role);
   const passed = state.bills.filter((b) => b.cycle === state.cycle && b.stage === 'law').length;
   state.history.push({ cycle: state.cycle, centralization: state.centralization, billsPassed: passed, publicApproval: state.publicApproval });
   // Bills that did not finish this cycle die, as at the end of a session.
@@ -231,7 +260,7 @@ export function introduceBill(state0, seatId, { title, committee, description = 
   const state = clone(state0);
   if (!force && state.phase !== 'introduction') throw new GameError('Bills can be introduced only in Session 1');
   const seat = seatOf(state, seatId);
-  if (!COMMITTEES[committee]) throw new GameError('Pick Appropriations, Agriculture or Foreign Affairs');
+  if (!BILL_COMMITTEES.includes(committee)) throw new GameError('Pick a committee (Rules does not take bills)');
   if (!BILL_KINDS[kind]) throw new GameError('Unknown kind of bill');
   if (kind !== 'regular') committee = 'appropriations'; // funding bills always go to Appropriations
   const mine = state.bills.filter((b) => b.sponsor === seatId && b.cycle === state.cycle && b.stage !== 'withdrawn').length;
@@ -283,7 +312,7 @@ export function editBill(state0, seatId, billId, { title, committee, description
     bill.title = t;
   }
   if (committee !== undefined) {
-    if (!COMMITTEES[committee]) throw new GameError('Pick Appropriations, Agriculture or Foreign Affairs');
+    if (!BILL_COMMITTEES.includes(committee)) throw new GameError('Pick a committee (Rules does not take bills)');
     bill.committee = committee;
     bill.statusQuo = state.settings.statusQuo?.[committee] ?? 0;
   }
@@ -488,6 +517,14 @@ function lapseAmendments(state, bill, scope) {
 
 function reportToFloor(state, bill) {
   lapseAmendments(state, bill, 'committee');
+  // A student chairing Rules writes the rule for each bill, unless the Speaker has taken
+  // control of the Rules Committee (a reform), in which case leadership does.
+  const rulesChair = state.seats.find((s) => s.role === 'chair-rules');
+  if (!state.rules.speakerControlsRules && rulesChair?.controller === 'student') {
+    bill.stage = 'reported';
+    bill.history.push({ cycle: state.cycle, text: 'Reported; waiting on the Rules Committee' });
+    return;
+  }
   if (state.rules.speakerControlsRules) {
     bill.stage = 'reported';
     const speaker = state.seats.find((s) => s.role === 'speaker');
@@ -511,8 +548,10 @@ export function setRule(state0, seatId, billId, rule) {
   const state = clone(state0);
   const seat = seatId === 'instructor' ? null : seatOf(state, seatId);
   const bill = billOf(state, billId);
-  if (seat && !state.rules.speakerControlsRules) throw new GameError('Under the current rules every bill gets the default rule automatically. Leaders choose rules only after the Speaker controls the Rules Committee.', 403);
-  if (seat && !['speaker', 'majority-leader'].includes(seat.role)) throw new GameError('Only the Speaker and Majority Leader set rules', 403);
+  if (seat) {
+    const ok = state.rules.speakerControlsRules ? ['speaker', 'majority-leader', 'chair-rules'] : ['chair-rules'];
+    if (!ok.includes(seat.role)) throw new GameError(state.rules.speakerControlsRules ? 'Leadership and the Rules chair set rules' : 'The Rules Committee chair sets rules', 403);
+  }
   if (!['open', 'structured', 'closed'].includes(rule)) throw new GameError('Rule must be open, structured or closed');
   if (bill.stage !== 'reported') throw new GameError('Only reported bills get a rule');
   bill.rule = rule;
@@ -713,6 +752,7 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
   } else if (vote.kind === 'floor') {
     lapseAmendments(state, bill, 'floor');
     applyApproval(state, bill, tally.ballots, 2);
+    checkPromises(state, bill, tally.ballots, 'floor');
     if (!passed) {
       bill.stage = 'failed';
       bill.history.push({ cycle: state.cycle, text: `Failed on the floor ${tally.yes}-${tally.no}` });
@@ -768,7 +808,34 @@ function resolveSenateAndPresident(state, bill) {
   }
 }
 
+// Promises: voting against a bill that delivers on your promise costs you at home; voting for
+// one that becomes law earns Good policy points and a bump at home.
+function checkPromises(state, bill, ballots, when) {
+  for (const seat of state.seats) {
+    if (!seat.studentId || !seat.agenda) continue;
+    for (const p of seat.agenda.promises) {
+      if (!promiseFits(p, bill)) continue;
+      const v = ballots?.[seat.id];
+      if (when === 'floor' && v === 'no') {
+        p.broken += 1;
+        const before = seat.approval;
+        seat.approval = clamp(seat.approval + PROMISE_POINTS.brokenApproval, 0, 100);
+        note(state, seat.id, 'approval', seat.approval - before, `Voted against ${bill.num}, which delivers on your promise: ${p.text}`);
+      }
+      if (when === 'law' && (v === 'yes' || bill.sponsor === seat.id)) {
+        p.kept += 1;
+        bump(state, seat.id, 'policy', PROMISE_POINTS.keptPolicy, `kept your promise (${p.text}) with ${bill.num}`);
+        const before = seat.approval;
+        seat.approval = clamp(seat.approval + PROMISE_POINTS.keptApproval, 0, 100);
+        note(state, seat.id, 'approval', seat.approval - before, `${bill.num} delivers on your promise: ${p.text}`);
+      }
+    }
+  }
+}
+
 function enactLaw(state, bill) {
+  const lastVote = state.votes.filter((v) => v.billId === bill.id && ['floor', 'override'].includes(v.kind) && v.status === 'closed').at(-1);
+  checkPromises(state, bill, lastVote?.result?.ballots ?? {}, 'law');
   bump(state, bill.sponsor, 'policy', 20, `your ${bill.num} became law`);
   bump(state, bill.sponsor, 'influence', 5, `your ${bill.num} became law`);
   // A CR keeps current funding; everything else moves the committee's status quo.
@@ -804,8 +871,15 @@ export function applyMood(state0, card, now = 0) {
 export const presidentParty = (state) => state.settings.presidentParty ?? (state.settings.presidentIdeal < 0 ? 'D' : 'R');
 
 export const MIDTERM_PENALTY = 2; // points the President's party typically gives up in a midterm
-export const electionType = (state) => state.settings.electionType ?? 'midterm';
+// Two elections per game: the setup names the first, and they alternate (a midterm, then a
+// general election, or the other way round). electionType is the next one to be held.
+export const electionsHeld = (state) => (state.elections?.length ?? 0) + (state.midterm && !state.elections?.length ? 1 : 0);
+export const MAX_ELECTIONS = 2;
+const otherType = (t) => (t === 'general' ? 'midterm' : 'general');
+export const electionTypeAt = (state, i) => (i % 2 === 0 ? (state.settings.electionType ?? 'midterm') : otherType(state.settings.electionType ?? 'midterm'));
+export const electionType = (state) => electionTypeAt(state, Math.min(electionsHeld(state), MAX_ELECTIONS - 1));
 export const electionName = (state) => (electionType(state) === 'general' ? 'general election' : 'midterm');
+export const isFinalElection = (state) => electionsHeld(state) === MAX_ELECTIONS - 1;
 
 // The election swing (toward the majority) suggested by the mood: half the generic-ballot lead,
 // plus the President's approval relative to 50 (a fifth of it), counted for the majority if
@@ -889,7 +963,7 @@ function creditLeaders(state, bill, tally) {
   }
   // Problem Solvers score when a bill passes with votes from both parties.
   const bothParties = Object.values(tally.byParty).every((p) => p.yes > 0);
-  if (bothParties) for (const s of state.seats.filter((x) => x.role === 'problem-solver')) bump(state, s.id, 'influence', 3, `${bill.num} passed with votes from both parties`);
+  if (bothParties) for (const s of state.seats.filter((x) => (x.kind ?? x.role) === 'problem-solver')) bump(state, s.id, 'influence', 3, `${bill.num} passed with votes from both parties`);
 }
 
 function applyApproval(state, bill, ballots, visibility) {
@@ -937,7 +1011,7 @@ export function cycleSummary(state, seatId) {
   return {
     cycle: c,
     approval: { start: start?.approval ?? null, now: seat.approval, items: mine.filter((x) => x.kind === 'approval') },
-    capital: { start: start?.capital ?? null, now: state.capital[seatId], items: mine.filter((x) => x.kind === 'capital'), nextIncome: CAPITAL_PER_CYCLE[seat.role] ?? CAPITAL_PER_CYCLE.default },
+    capital: { start: start?.capital ?? null, now: state.capital[seatId], items: mine.filter((x) => x.kind === 'capital'), nextIncome: capitalFor(seat.role) },
     score: { start: start ? { ...start.scores, reelection: start.approval, total: start.total } : null, now: { ...now.goals, total: now.total }, weights: now.weights, items: mine.filter((x) => x.kind === 'score') },
     myBills: bills.filter((b) => b.sponsor === seatId).map((b) => ({ num: b.num, title: b.title, stage: b.stage, position: b.position, last: b.history.at(-1)?.text })),
     myAmendments: (state.amendments ?? []).filter((a) => a.cycle === c && a.author === seatId).map((a) => ({ bill: billName(a.billId), note: a.note, status: a.status })),
@@ -1055,42 +1129,88 @@ export function pressureOn(state, bill) {
   return out;
 }
 
-export const ELECTION_BONUS = 15; // reelection score +15 for a win, approval - 15 for a loss
+export const ELECTION_BONUS = 10; // reelection score: +10 for each win, -10 for each loss
 
-export function holdMidterm(state0, { swingToMajority = -2 } = {}, now = 0) {
+// Hold the next election. The first one (mid-semester) opens a new Congress: students who
+// lose come back as freshmen in a seat their party picked up, and lose any post. The second
+// one ends the game: losers leave the House with their scores locked.
+export function holdElection(state0, { swingToMajority = -2 } = {}, now = 0) {
   const state = clone(state0);
-  if (state.midterm) throw new GameError(`The ${electionName(state)} has already been held`);
-  // Election-day snapshot of every student, before any seat changes hands.
+  const held = electionsHeld(state);
+  if (held >= MAX_ELECTIONS) throw new GameError('Both elections have been held');
+  const final = held === MAX_ELECTIONS - 1;
+  const type = electionTypeAt(state, held);
+  const name = type === 'general' ? 'general election' : 'midterm';
+  // Election-day snapshot of every seated student, before any seat changes hands.
   const before = Object.fromEntries(Object.values(state.students).filter((st) => st.seatId).map((st) => {
-    const seat = state.seats.find((s) => s.id === st.seatId);
-    return [st.id, { seatId: seat.id, districtName: seat.districtName, party: seat.party, role: seat.role, approval: seat.approval, scores: { ...state.scores[seat.id] } }];
+    const seat = state.seats.find((x) => x.id === st.seatId);
+    return [st.id, { seatId: seat.id, districtName: seat.districtName, party: seat.party, role: seat.role, kind: seat.kind, committees: [...seat.committees], approval: seat.approval, scores: { ...state.scores[seat.id] }, capital: state.capital[seat.id] }];
   }));
   const { chamber, results, counts } = runMidterm(
     { seats: state.seats, majorityParty: state.majorityParty },
-    { swingToMajority, seed: state.seed + state.cycle },
+    { swingToMajority, seed: state.seed + state.cycle * 17 + held },
   );
   const oldMajority = state.majorityParty;
-  state.seats = chamber.seats;
+  state.seats = chamber.seats.map((x) => (x.formerStudentId && !x.studentId ? { ...x, kind: null, roleOrder: null, agenda: null } : x));
   state.majorityParty = chamber.majorityParty;
   state.minorityParty = chamber.minorityParty;
-  // Record each student's result. Winners keep their seat; losers keep a locked final score.
+  const flippedTo = (party) => results.filter((r) => !r.won && r.party !== party).map((r) => r.seat);
+  const taken = new Set();
+  const moves = [];
   for (const [stId, b] of Object.entries(before)) {
     const st = state.students[stId];
     const r = results.find((x) => x.seat === b.seatId);
-    st.election = { won: r.won, odds: r.p, districtName: b.districtName, party: b.party, role: b.role, approvalOnElectionDay: b.approval, cycle: state.cycle };
-    if (!r.won) {
+    const record = { won: r.won, odds: r.p, type, districtName: b.districtName, party: b.party, role: b.role, approvalOnElectionDay: b.approval, cycle: state.cycle };
+    (st.elections ??= []).push(record);
+    st.election = record; // the latest, for older screens
+    if (r.won) continue;
+    // The losing seat is now held by a bot of the other party, with a clean slate.
+    state.scores[b.seatId] = { policy: 0, influence: 0 };
+    state.capital[b.seatId] = capitalFor(null);
+    if (final) {
       st.seatId = null;
       st.lostSeat = b.seatId;
       st.newRole = 'former member';
       st.final = { approval: b.approval, scores: b.scores };
+      continue;
     }
+    // Comeback: a seat the student's party just won (else an open seat the party holds).
+    const pool = [
+      ...flippedTo(b.party).map((id) => state.seats.find((x) => x.id === id)),
+      ...state.seats.filter((x) => x.party === b.party && x.controller === 'bot' && !x.role && x.roleOrder == null),
+    ].filter((x) => x && x.party === b.party && !x.studentId && !taken.has(x.id) && !x.role)
+      // Prefer seats no student held, so two defeated students don't just trade districts.
+      .sort((x, y) => (x.formerStudentId ? 1 : 0) - (y.formerStudentId ? 1 : 0));
+    const seat = pool[0] ?? state.seats.find((x) => x.party === b.party && !x.studentId && !taken.has(x.id) && !(x.role ?? '').match(/^(speaker|majority-leader|minority-leader|chair-|ranking-)/));
+    if (!seat) { st.seatId = null; st.final = { approval: b.approval, scores: b.scores }; continue; }
+    taken.add(seat.id);
+    seat.studentId = stId;
+    seat.controller = 'student';
+    seat.kind = seat.vulnerability >= 0.6 ? 'frontliner' : 'member';
+    seat.role = seat.kind;
+    seat.approval = 55;
+    // They keep their committee seats (not their posts) and what they have earned.
+    seat.committees = b.committees.filter((k) => b.role !== `chair-${k}` && b.role !== `ranking-${k}`);
+    seat.agenda = generateAgenda(seat, state.seed + held + 1);
+    state.scores[seat.id] = { ...b.scores };
+    state.capital[seat.id] = b.capital;
+    st.seatId = seat.id;
+    record.newDistrict = seat.districtName;
+    moves.push(`${st.name} lost in ${b.districtName} and comes back as the freshman member for ${seat.districtName}`);
   }
   const changes = organizeHouse(state, oldMajority);
-  state.midterm = { cycle: state.cycle, results, counts, swingToMajority, flipped: oldMajority !== state.majorityParty, changes };
-  log(state, now, `${electionName(state)[0].toUpperCase() + electionName(state).slice(1)} held: R ${counts.R ?? 0}, D ${counts.D ?? 0}${oldMajority !== state.majorityParty ? ` — majority flips to ${state.majorityParty}` : ''}`);
-  for (const c of changes) log(state, now, c);
+  const entry = { n: held + 1, type, cycle: state.cycle, results, counts, swingToMajority, flipped: oldMajority !== state.majorityParty, changes: [...moves, ...changes], final };
+  (state.elections ??= []).push(entry);
+  state.midterm = entry; // the latest, for older screens
+  if (final) state.gameOver = true;
+  else state.congress = (state.congress ?? 1) + 1;
+  const title = name[0].toUpperCase() + name.slice(1);
+  log(state, now, `${title} held: R ${counts.R ?? 0}, D ${counts.D ?? 0}${oldMajority !== state.majorityParty ? ` — majority flips to ${state.majorityParty}` : ''}`);
+  for (const c of entry.changes) log(state, now, c);
+  if (!final) log(state, now, `Congress ${state.congress} convenes`);
   return state;
 }
+export const holdMidterm = holdElection; // older name
 
 // ---------- Organizing a new Congress ----------
 
@@ -1121,7 +1241,7 @@ export function organizeHouse(state, oldMajority) {
       changes.push(`${describe(state, h)} is now ${titleOf(title)}`);
     });
     for (const extra of holders.slice(LEADERSHIP[now].length)) {
-      extra.role = 'member';
+      extra.role = extra.kind ?? 'member';
       changes.push(`${describe(state, extra)} leaves leadership`);
     }
   }
@@ -1140,7 +1260,8 @@ function rebalanceCommittee(state, key) {
   const c = COMMITTEES[key];
   const maj = state.majorityParty;
   const min = maj === 'R' ? 'D' : 'R';
-  const majCount = Math.ceil(c.size * (state.settings.majoritySeats / state.settings.seats)) + (key === 'rules' ? 2 : 0);
+  const share = state.seats.filter((x) => x.party === maj).length / state.seats.length;
+  const majCount = committeeMajority(c.size, share, key);
   const want = { [maj]: majCount, [min]: c.size - majCount };
   const rand = mulberry32(state.seed + state.cycle * 101 + key.length);
   for (const party of [maj, min]) {
@@ -1152,11 +1273,15 @@ function rebalanceCommittee(state, key) {
       m.committees = m.committees.filter((k) => k !== key);
       extra--;
     }
-    // Too few: add bots of that party.
+    // Too few: add bots of that party, the ones on the fewest committees first.
     let short = want[party] - members.length;
-    const pool = state.seats.filter((x) => x.party === party && !x.committees.includes(key) && !x.studentId);
+    const pool = state.seats.filter((x) => x.party === party && !x.committees.includes(key) && !x.studentId && x.roleOrder == null);
     while (short > 0 && pool.length) {
-      pool.splice(Math.floor(rand() * pool.length), 1)[0].committees.push(key);
+      const fewest = Math.min(...pool.map((x) => x.committees.length));
+      const light = pool.filter((x) => x.committees.length === fewest);
+      const pick = light[Math.floor(rand() * light.length)];
+      pool.splice(pool.indexOf(pick), 1);
+      pick.committees.push(key);
       short--;
     }
   }
@@ -1181,11 +1306,11 @@ export function assignRole(state0, seatId, role, now = 0) {
   const unique = MAJ_ROLES.has(role) || MIN_ROLES.has(role);
   if (unique) {
     const current = state.seats.find((s) => s.role === role && s.id !== seatId);
-    if (current) current.role = 'member';
+    if (current) current.role = current.kind ?? 'member';
   }
-  seat.role = role;
+  seat.role = role === 'member' ? seat.kind ?? 'member' : role;
   const committee = role.match(/^(?:chair|ranking)-(.+)$/)?.[1];
-  if (committee && !seat.committees.includes(committee)) seat.committees.push(committee);
+  if (committee && !seat.committees.includes(committee)) { seat.committees.push(committee); rebalanceCommittee(state, committee); }
   log(state, now, `${describe(state, seat)} assigned ${titleOf(role)}`);
   return state;
 }
@@ -1197,7 +1322,7 @@ export function viewFor(state, seatId) {
   const seats = state.seats.map((s) => {
     // Every member's ideology, loyalty, vulnerability and price (capital per step) are public.
     // Only the instructor sees the projected count (the whip count).
-    const pub = { id: s.id, districtName: s.districtName, lean: s.lean, party: s.party, role: s.role, controller: s.controller, committees: s.committees, approval: s.approval, price: s.price, ideology: s.ideology, loyalty: s.loyalty, vulnerability: s.vulnerability };
+    const pub = { id: s.id, districtName: s.districtName, lean: s.lean, party: s.party, role: s.role, kind: s.kind ?? null, controller: s.controller, committees: s.committees, approval: s.approval, price: s.price, ideology: s.ideology, loyalty: s.loyalty, vulnerability: s.vulnerability };
     const st = s.studentId ? state.students[s.studentId] : null;
     if (st) pub.studentName = st.name;
     return pub;
@@ -1214,6 +1339,8 @@ export function viewFor(state, seatId) {
     publicApproval: state.publicApproval,
     history: state.history,
     majorityParty: state.majorityParty,
+    congress: state.congress ?? 1,
+    elections: { held: electionsHeld(state), next: electionsHeld(state) < MAX_ELECTIONS ? electionType(state) : null, gameOver: !!state.gameOver },
     settings: { passThreshold: state.settings.passThreshold, overrideThreshold: state.settings.overrideThreshold, presidentParty: state.settings.presidentParty ?? (state.settings.presidentIdeal < 0 ? 'D' : 'R'), electionType: state.settings.electionType ?? 'midterm' },
     seats,
     bills: state.bills.map((b) => ({ ...b, effectiveCues: effectiveCues(state, b) })),
@@ -1235,6 +1362,9 @@ export function viewFor(state, seatId) {
       ideology: me.ideology,
       loyalty: me.loyalty,
       vulnerability: me.vulnerability,
+      kind: me.kind ?? null,
+      agenda: me.agenda ?? null,
+      elections: myStudent?.elections ?? [],
       favors: Object.fromEntries(Object.entries(state.favors).map(([b, f]) => [b, f])),
       outcomes: state.phase === 'outcomes' ? cycleSummary(state, me.id) : null,
     } : null,
@@ -1297,20 +1427,21 @@ export function scoreForStudent(state, studentId) {
   if (!st) throw new GameError('No such student', 404);
   const w = st.weights ?? { reelection: 4, policy: 3, influence: 3 };
   let g;
+  const results = st.elections ?? (st.election ? [st.election] : []);
+  const bonus = results.reduce((t, e) => t + (e.won ? ELECTION_BONUS : -ELECTION_BONUS), 0);
   if (st.seatId) {
     const seat = seatOf(state, st.seatId);
-    const bonus = st.election?.won ? ELECTION_BONUS : 0;
     g = { reelection: clamp(seat.approval + bonus, 0, 100), policy: state.scores[seat.id].policy, influence: state.scores[seat.id].influence };
   } else if (st.final) {
-    g = { reelection: clamp(st.final.approval - ELECTION_BONUS, 0, 100), policy: st.final.scores.policy, influence: st.final.scores.influence };
+    g = { reelection: clamp(st.final.approval + bonus, 0, 100), policy: st.final.scores.policy, influence: st.final.scores.influence };
   } else {
     g = { reelection: 0, policy: 0, influence: 0 };
   }
-  return { goals: g, weights: w, total: Math.round(g.reelection * w.reelection + g.policy * w.policy + g.influence * w.influence), election: st.election ?? null };
+  return { goals: g, weights: w, total: Math.round(g.reelection * w.reelection + g.policy * w.policy + g.influence * w.influence), election: st.election ?? null, elections: results };
 }
 
 export function finalScoresCsv(state) {
-  const rows = [['name', 'party', 'role', 'district', 'weights', 'reelection', 'policy', 'influence', 'total', 'election']];
+  const rows = [['name', 'party', 'role', 'district', 'weights', 'reelection', 'policy', 'influence', 'total', 'elections']];
   for (const st of Object.values(state.students)) {
     const sc = scoreForStudent(state, st.id);
     const seat = st.seatId ? state.seats.find((s) => s.id === st.seatId) : null;
@@ -1319,7 +1450,7 @@ export function finalScoresCsv(state) {
       `"${st.name.replace(/"/g, '""')}"`, seat?.party ?? e?.party ?? '', seat?.role ?? e?.role ?? '', seat?.districtName ?? e?.districtName ?? '',
       st.weights ? `${st.weights.reelection}-${st.weights.policy}-${st.weights.influence}` : 'not set',
       sc.goals.reelection, sc.goals.policy, sc.goals.influence, sc.total,
-      e ? (e.won ? 'won' : 'lost') : 'not held',
+      (st.elections ?? (e ? [e] : [])).map((x) => (x.won ? 'won' : 'lost')).join(' / ') || 'not held',
     ]);
   }
   return rows.map((r) => r.join(',')).join('\n');

@@ -1,4 +1,4 @@
-import { api, toast, esc, fmtPos, wordCount, roleLabel, COMMITTEE_LABELS, STAGE_LABELS, ballotLabel } from './shared.js';
+import { api, toast, esc, fmtPos, wordCount, roleLabel, seatTitle, COMMITTEE_LABELS, BILL_COMMITTEES, STAGE_LABELS, ballotLabel } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
 let code = localStorage.getItem('cs-code');
@@ -53,23 +53,23 @@ function seatName(id) {
 function render() {
   const me = view.me;
   const mySeat = me ? view.seats.find((s) => s.id === me.seatId) : null;
-  $('phase').textContent = `Cycle ${view.cycle} · ${view.phaseLabel}`;
+  $('phase').textContent = `Congress ${view.congress ?? 1} · Cycle ${view.cycle} · ${view.phaseLabel}`;
   $('rules-chip').textContent = view.rules.cueSource === 'leader' ? 'Party government rules' : 'Committee government rules';
-  $('who').textContent = me ? `${me.name} · ${roleLabel(mySeat?.role)}` : '';
+  $('who').textContent = me ? `${me.name} · ${mySeat ? seatTitle(mySeat) : ''}` : '';
 
   // Seat
   if (!me && view.former) {
     const f = view.former, e = f.election, sd = f.scoreDetail;
     $('seat-card').innerHTML = `<h2>You lost your seat</h2>
-      <p style="margin:8px 0 0">${e ? `You lost your reelection race in ${esc(e.districtName)} in the ${view.settings?.electionType === 'general' ? 'general election' : 'midterm'}. Your district approval on election day was ${e.approvalOnElectionDay}, which gave you about a ${Math.round(e.odds * 100)}% chance of winning.` : 'You no longer hold a seat.'}</p>
+      <p style="margin:8px 0 0">${e ? `You lost your reelection race in ${esc(e.districtName)} in the ${e.type === 'general' ? 'general election' : 'midterm'}. Your district approval on election day was ${e.approvalOnElectionDay}, which gave you about a ${Math.round(e.odds * 100)}% chance of winning.` : 'You no longer hold a seat.'}</p>
       <div class="stat-grid"><div class="stat"><div class="k">Reelection</div><div class="v">${sd.goals.reelection}</div></div><div class="stat"><div class="k">Policy</div><div class="v">${sd.goals.policy}</div></div><div class="stat"><div class="k">Influence</div><div class="v">${sd.goals.influence}</div></div></div>
-      <p style="margin:12px 0 0"><b>Final score: ${sd.total} of 1,000</b> <span class="muted">(reelection is election-day approval minus 15)</span></p>`;
+      <p style="margin:12px 0 0"><b>Final score: ${sd.total} of 1,000</b> <span class="muted">(reelection is election-day approval, plus 10 for each race you won and minus 10 for each you lost)</span></p>`;
     $('who').textContent = `${f.name} · former member`;
   }
   if (mySeat) {
     $('seat-card').className = `card seat-card seat-${mySeat.party}`;
     $('seat-card').innerHTML = `
-      <div class="between"><h2>My seat</h2><span class="muted">${esc(roleLabel(mySeat.role))}</span></div>
+      <div class="between"><h2>My seat</h2><span class="muted">${esc(seatTitle(mySeat))}</span></div>
       <p style="margin:8px 0 0;font-weight:600">${esc(mySeat.districtName)} · <span class="party-${mySeat.party}">${mySeat.party === 'R' ? 'Republican' : 'Democrat'}</span></p>
       <p class="muted" style="margin:4px 0 0">District lean ${mySeat.lean > 0 ? 'R+' + mySeat.lean : mySeat.lean < 0 ? 'D+' + -mySeat.lean : 'even'}${mySeat.committees.length ? ' · ' + mySeat.committees.map((c) => COMMITTEE_LABELS[c]).join(', ') : ''}</p>
       <div class="stat-grid">
@@ -77,10 +77,29 @@ function render() {
         <div class="stat"><div class="k">Loyalty</div><div class="v">${me.loyalty.toFixed(2)}</div></div>
         <div class="stat"><div class="k">Capital</div><div class="v">${me.capital}</div></div>
       </div>
-      ${me.scoreDetail?.election?.won ? `<p class="delta-up" style="margin:10px 0 0">You won reelection in the ${view.settings?.electionType === 'general' ? 'general election' : 'midterm'} (about a ${Math.round(me.scoreDetail.election.odds * 100)}% chance going in). +15 to your reelection score.</p>` : ''}
+      ${(me.elections ?? []).map((e) => `<p class="delta-up" style="margin:10px 0 0">${e.won
+        ? `You won reelection in the ${e.type === 'general' ? 'general election' : 'midterm'} (about a ${Math.round(e.odds * 100)}% chance going in). +10 to your reelection score.`
+        : `You lost ${esc(e.districtName)} in the ${e.type === 'general' ? 'general election' : 'midterm'}, but your party picked up ${esc(e.newDistrict ?? 'another seat')} and you won it. You're back as a freshman. −10 to your reelection score.`}</p>`).join('')}
       <div style="margin-top:14px"><div class="between" style="font-size:13px"><b>District approval</b><span>${mySeat.approval} / 100</span></div>
       <div class="bar"><div style="width:${mySeat.approval}%"></div></div></div>`;
   }
+
+  // Agenda: stances and promises
+  const ac = $('agenda-card');
+  const ag = me?.agenda;
+  if (ag) {
+    ac.classList.remove('hidden');
+    const dir = (p) => (p.dir > 0 ? 'moves policy right' : p.dir < 0 ? 'moves policy left' : 'either direction');
+    ac.innerHTML = `<div class="between"><h2>What I ran on</h2><span class="muted">${esc(ag.districtType.replace('-', ' '))} district</span></div>
+      <div class="stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:0">
+        <div class="stat"><div class="k">Fiscal issues</div><div class="v" style="font-size:16px">${esc(ag.fiscal.label)}</div></div>
+        <div class="stat"><div class="k">Social issues</div><div class="v" style="font-size:16px">${esc(ag.social.label)}</div></div>
+      </div>
+      <p class="muted" style="margin:10px 0 0">Fiscal: taxes, spending, regulation. Social: immigration, schools, guns, abortion, civil rights.</p>
+      <h3 style="margin-top:14px;font-size:15px">My promises to the district</h3>
+      <ul style="margin:6px 0 0;padding-left:18px;font-size:14px">${ag.promises.map((p) => `<li style="margin:6px 0"><b>${esc(p.text)}</b><div class="muted">${esc(COMMITTEE_LABELS[p.committee])} · any law that ${dir(p)}${p.kept ? ` · <span class="delta-up">kept ${p.kept}×</span>` : ''}${p.broken ? ` · <span class="delta-down">voted against ${p.broken}×</span>` : ''}</div></li>`).join('')}</ul>
+      <p class="muted" style="margin:10px 0 0">Voting yes on a law that delivers one: +6 Good policy and +2 approval. Voting no on a bill that would: −2 approval.</p>`;
+  } else ac.classList.add('hidden');
 
   // Weights (cycle 1 only, until set)
   const wc = $('weights-card');
@@ -150,7 +169,7 @@ function renderIntro(mySeat) {
         <option value="cr">Continuing resolution (keeps current funding)</option>
         <option value="appropriations">Full-year appropriations</option></select>
       <div id="bkcr" class="hidden"><label for="bcr">Funds the government for</label><select id="bcr"><option value="1">1 cycle</option><option value="2">2 cycles</option><option value="3">3 cycles</option></select></div>`}
-      <label for="bc">Committee</label><select id="bc">${Object.entries(COMMITTEE_LABELS).filter(([k]) => k !== 'rules').map(([k, label]) => `<option value="${k}" ${v.committee === k ? 'selected' : ''}>${label}</option>`).join('')}</select>
+      <label for="bc">Committee</label><select id="bc">${BILL_COMMITTEES.map((k) => [k, COMMITTEE_LABELS[k]]).map(([k, label]) => `<option value="${k}" ${v.committee === k ? 'selected' : ''}>${label}</option>`).join('')}</select>
       <label for="bd">What the bill does <span class="muted" id="bdc"></span></label>
       <textarea id="bd" required style="min-height:160px" placeholder="Who it affects, what it changes, what it costs, how it is paid for.">${esc(v.description ?? '')}</textarea>
       <div class="row" style="margin-top:12px">
@@ -509,7 +528,7 @@ function cueControls(bill, mySeat) {
 
 function ruleControls(bill, mySeat) {
   const r = mySeat?.role ?? '';
-  const can = view.rules.speakerControlsRules && ['speaker', 'majority-leader'].includes(r);
+  const can = view.rules.speakerControlsRules ? ['speaker', 'majority-leader', 'chair-rules'].includes(r) : r === 'chair-rules';
   if (!can || bill.stage !== 'reported') return '';
   return `<div class="row" style="margin-top:6px">${['open', 'structured', 'closed'].map((x) =>
     `<button class="btn small" data-rule="${x}" data-bill="${bill.id}" type="button">${x[0].toUpperCase() + x.slice(1)} rule</button>`).join('')}</div>`;

@@ -103,52 +103,64 @@ export function districtsFromRows(rows) {
 // the rest stay with bots (a bot Speaker or chair gives no cues). Up to 30 students.
 // Leadership and committee posts. Bots hold them by default, with automatic cues; the
 // instructor can override any cue or hand a post to a student later (assignRole).
+// The eleven committees in the game. Rules hears no bills: its chair sets the rule each
+// reported bill gets on the floor. Appropriations also does the budget; Armed Services and
+// Foreign Affairs folds in Veterans' Affairs.
+export const COMMITTEES = {
+  agriculture: { name: 'Agriculture', size: 11 },
+  appropriations: { name: 'Appropriations', size: 11 },
+  'armed-services': { name: 'Armed Services and Foreign Affairs', size: 11 },
+  'education-workforce': { name: 'Education and Workforce', size: 11 },
+  'energy-commerce': { name: 'Energy and Commerce', size: 11 },
+  'homeland-security': { name: 'Homeland Security', size: 11 },
+  rules: { name: 'Rules', size: 11, noBills: true },
+  science: { name: 'Science, Space, and Technology', size: 11 },
+  'small-business': { name: 'Small Business', size: 11 },
+  transportation: { name: 'Transportation and Infrastructure', size: 11 },
+  'ways-and-means': { name: 'Ways and Means', size: 11 },
+};
+export const BILL_COMMITTEES = Object.keys(COMMITTEES).filter((k) => !COMMITTEES[k].noBills);
+
+// Leadership and committee posts: 3 leaders plus a chair and ranking member for each
+// committee, 25 in all. Bots hold them to start; the instructor hands them to students.
 export const POSTS = [
   { role: 'speaker', party: 'maj', pick: 'safe' },
   { role: 'majority-leader', party: 'maj', pick: 'safe' },
   { role: 'minority-leader', party: 'min', pick: 'safe' },
-  { role: 'chair-appropriations', party: 'maj', pick: 'safe', committee: 'appropriations' },
-  { role: 'ranking-appropriations', party: 'min', pick: 'safe', committee: 'appropriations' },
-  { role: 'chair-agriculture', party: 'maj', pick: 'safe', committee: 'agriculture' },
-  { role: 'ranking-agriculture', party: 'min', pick: 'safe', committee: 'agriculture' },
-  { role: 'chair-foreign-affairs', party: 'maj', pick: 'safe', committee: 'foreign-affairs' },
-  { role: 'ranking-foreign-affairs', party: 'min', pick: 'safe', committee: 'foreign-affairs' },
+  ...Object.keys(COMMITTEES).flatMap((c) => [
+    { role: `chair-${c}`, party: 'maj', pick: 'safe', committee: c },
+    { role: `ranking-${c}`, party: 'min', pick: 'safe', committee: c },
+  ]),
 ];
 
-// Student seats, in the order students fill them. Everyone is a member; parties alternate,
-// and committee seats rotate through the three committees.
+// Student seats, in the order students fill them. Parties alternate, so a class splits
+// evenly with any extra student in the majority; newGame shuffles the roster first. The
+// seat's kind (frontliner, hardliner, ...) stays with it when a student takes a post.
 const STUDENT_KINDS = [
   ['frontliner', 'maj', 'vulnerable'], ['frontliner', 'min', 'vulnerable'],
   ['hardliner', 'maj', 'extreme'], ['hardliner', 'min', 'extreme'],
   ['problem-solver', 'maj', 'moderate'], ['problem-solver', 'min', 'moderate'],
-  ['hardliner', 'maj', 'extreme'], ['member', 'min', 'safe'],
-  ['member', 'maj', 'safe'], ['frontliner', 'min', 'vulnerable'],
-  ['frontliner', 'maj', 'vulnerable'], ['hardliner', 'min', 'extreme'],
   ['member', 'maj', 'safe'], ['member', 'min', 'safe'],
-  // 15-30
-  ['problem-solver', 'min', 'moderate'], ['hardliner', 'maj', 'extreme'],
-  ['member', 'min', 'safe'], ['member', 'maj', 'safe'],
-  ['frontliner', 'min', 'vulnerable'], ['frontliner', 'maj', 'vulnerable'],
-  ['hardliner', 'min', 'extreme'], ['member', 'maj', 'safe'],
-  ['member', 'min', 'safe'], ['problem-solver', 'maj', 'moderate'],
-  ['member', 'min', 'safe'], ['member', 'maj', 'safe'],
-  ['member', 'min', 'safe'], ['member', 'maj', 'safe'],
-  ['member', 'min', 'safe'], ['member', 'maj', 'safe'],
+  ['frontliner', 'maj', 'vulnerable'], ['frontliner', 'min', 'vulnerable'],
+  ['hardliner', 'maj', 'extreme'], ['member', 'min', 'safe'],
+  ['member', 'maj', 'safe'], ['hardliner', 'min', 'extreme'],
+  ['problem-solver', 'maj', 'moderate'], ['member', 'min', 'safe'],
+  ['member', 'maj', 'safe'], ['problem-solver', 'min', 'moderate'],
+  ['frontliner', 'maj', 'vulnerable'], ['frontliner', 'min', 'vulnerable'],
+  ['member', 'maj', 'safe'], ['member', 'min', 'safe'],
+  ['hardliner', 'maj', 'extreme'], ['member', 'min', 'safe'],
+  ['member', 'maj', 'safe'], ['member', 'min', 'safe'],
+  ['member', 'maj', 'safe'], ['member', 'min', 'safe'],
+  ['member', 'maj', 'safe'], ['member', 'min', 'safe'],
 ];
-const STUDENT_COMMITTEES = ['agriculture', 'foreign-affairs', 'appropriations'];
-export const ROLE_ORDER = STUDENT_KINDS.map(([role, party, pick], i) => ({
-  role, party, pick, committee: STUDENT_COMMITTEES[Math.floor(i / 2) % 3], student: true,
-}));
+export const ROLE_ORDER = STUDENT_KINDS.map(([role, party, pick]) => ({ role, party, pick, student: true }));
 export const MAX_STUDENTS = ROLE_ORDER.length;
 export const DEFAULT_ROLES = ROLE_ORDER; // kept for older imports
 
-export const COMMITTEES = {
-  // There is no student-run Rules Committee: until the Speaker controls it (a reform),
-  // every reported bill gets the default rule automatically.
-  appropriations: { name: 'Appropriations', size: 13 },
-  agriculture: { name: 'Agriculture', size: 13 },
-  'foreign-affairs': { name: 'Foreign Affairs', size: 13 },
-};
+// The majority's seats on a committee: its share of the House, and a lopsided ratio on Rules.
+export function committeeMajority(size, share, key) {
+  return Math.min(size - 1, Math.ceil(size * share) + (key === 'rules' ? 2 : 0));
+}
 
 // ---------- Chamber ----------
 
@@ -213,22 +225,25 @@ export function generateChamber({ seed = 2027, settings = DEFAULT_SETTINGS, role
     const seat = r.pick === 'safe' ? pickFrom[Math.floor(rand() * pickFrom.length)] : pickFrom[0];
     taken.add(seat.id);
     seat.role = r.role;
+    if (r.student) seat.kind = r.role; // frontliner, hardliner, problem-solver or member
     seat.roleOrder = r.student ? order++ : null; // students fill student seats in this order
-    // Posts sit on their committee now; a student seat joins its committee when a student takes it.
-    if (r.student) seat.studentCommittee = r.committee;
-    else if (r.committee) seat.committees.push(r.committee);
+    // Posts sit on their committee. Student seats start with none: the instructor assigns them.
+    if (r.committee) seat.committees.push(r.committee);
   }
 
-  // Fill committees: chair/ranking student, then party ratio from bots.
+  // Fill committees to their party ratio with bots, spreading bots across committees.
   for (const [key, c] of Object.entries(COMMITTEES)) {
-    const majCount = Math.ceil(c.size * (s.majoritySeats / s.seats));
+    const majCount = committeeMajority(c.size, s.majoritySeats / s.seats, key);
     const members = seats.filter((x) => x.committees.includes(key));
     const need = { [maj]: majCount, [min]: c.size - majCount };
     for (const m of members) need[m.party]--;
     for (const party of [maj, min]) {
-      const pool = seats.filter((x) => x.party === party && !x.committees.includes(key) && !x.role && !x.studentCommittee);
+      const pool = seats.filter((x) => x.party === party && !x.committees.includes(key) && x.roleOrder == null);
       for (let k = 0; k < need[party] && pool.length; k++) {
-        const pick = pool.splice(Math.floor(rand() * pool.length), 1)[0];
+        const fewest = Math.min(...pool.map((x) => x.committees.length));
+        const light = pool.filter((x) => x.committees.length === fewest);
+        const pick = light[Math.floor(rand() * light.length)];
+        pool.splice(pool.indexOf(pick), 1);
         pick.committees.push(key);
       }
     }
@@ -457,18 +472,14 @@ export function fennoScore({ reelection, policy, influence }, weights) {
   return Math.round(reelection * weights.reelection + policy * weights.policy + influence * weights.influence);
 }
 
-export const CAPITAL_PER_CYCLE = {
-  speaker: 10,
-  'majority-leader': 8,
-  'chair-appropriations': 6,
-  'chair-foreign-affairs': 6,
-  'chair-agriculture': 6,
-  'minority-leader': 8,
-  'ranking-appropriations': 4,
-  'ranking-agriculture': 4,
-  'ranking-foreign-affairs': 4,
-  default: 6,
-};
+// Capital each cycle, by post. Chairs and leaders get more to work with.
+export const CAPITAL_PER_CYCLE = { speaker: 10, 'majority-leader': 8, 'minority-leader': 8, chair: 8, ranking: 7, default: 6 };
+export function capitalFor(role) {
+  if (CAPITAL_PER_CYCLE[role]) return CAPITAL_PER_CYCLE[role];
+  if (role?.startsWith('chair-')) return CAPITAL_PER_CYCLE.chair;
+  if (role?.startsWith('ranking-')) return CAPITAL_PER_CYCLE.ranking;
+  return CAPITAL_PER_CYCLE.default;
+}
 
 // ---------- Rules regimes ----------
 
