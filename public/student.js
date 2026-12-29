@@ -148,6 +148,7 @@ function renderRest() {
   renderOutcomes();
   renderMoodAlert(mySeat);
   renderMembers();
+  renderCaucus(mySeat);
   renderGavel(mySeat);
   renderRecognize(mySeat);
   renderFloor(mySeat);
@@ -307,6 +308,30 @@ function sponsorControls(bill, mySeat) {
 }
 
 // ---------- Floor powers ----------
+
+// Caucus election (after the caucus reform): each party's students elect their posts.
+function renderCaucus(mySeat) {
+  const card = $('caucus-card');
+  const c = view.caucus;
+  if (!mySeat || !c || (!c.open && !c.results?.length) || view.phase !== 'setup') { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  if (inUse(card)) return;
+  if (!c.open) {
+    card.innerHTML = `<h2>Caucus results</h2><ul style="margin:6px 0 0;padding-left:18px">${c.results.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>`;
+    return;
+  }
+  const mates = view.seats.filter((x) => x.studentName && x.party === mySeat.party);
+  const mine = view.me.caucusBallot ?? {};
+  card.innerHTML = `<div class="between"><h2>${mySeat.party === 'R' ? 'Republican' : 'Democratic'} caucus election</h2><span class="muted">${c.voted} ballot${c.voted === 1 ? '' : 's'} cast so far</span></div>
+    <p class="muted" style="margin:0 0 8px">The House voted to let the party caucuses choose. Pick a classmate for each post you want a student to hold; leave a post blank to keep it with a simulated member. Each student can win only one post. Your ballot is secret, and you can change it until your instructor counts the vote.</p>
+    <form id="caucus-form"><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px">${view.me.caucusPosts.map((post) => `<div><label for="cv-${post}">${esc(roleLabel(post))}</label><select id="cv-${post}" data-post="${post}"><option value="">Simulated member</option>${mates.map((m) => `<option value="${m.id}" ${mine[post] === m.id ? 'selected' : ''}>${esc(m.studentName)}</option>`).join('')}</select></div>`).join('')}</div>
+    <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">${view.me.caucusBallot ? 'Update my ballot' : 'Cast my ballot'}</button></div></form>`;
+  $('caucus-form').onsubmit = (e) => {
+    e.preventDefault();
+    const votes = Object.fromEntries([...card.querySelectorAll('[data-post]')].filter((x) => x.value).map((x) => [x.dataset.post, x.value]));
+    act({ type: 'caucus-vote', votes }, 'Ballot cast');
+  };
+}
 
 // The gavel: a committee chair calls and closes markup votes on their committee's bills; the
 // Speaker calls and closes every floor vote. Amendment votes wait for the instructor's score.

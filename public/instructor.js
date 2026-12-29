@@ -120,6 +120,9 @@ function renderPosts() {
   const card = $('ar-post').closest('.card');
   const holder = (role) => state.seats.find((s) => s.role === role);
   const vacant = [...POSTS.maj, ...POSTS.min].filter((r) => !holder(r));
+  const cc = pub.caucus;
+  $('caucus-box').innerHTML = cc?.open ? `<div class="card notice" style="margin:0 0 10px;padding:12px 14px"><b>Caucus election open.</b> ${cc.voted} of ${Object.values(state.students).filter((x) => x.seatId).length} students have voted. Counting fills each post with the classmate who got the most votes in their party (one post per student); posts nobody voted on stay as they are.<div class="row" style="margin-top:8px"><button class="btn primary small" type="button" id="caucus-count">Count the caucus vote</button></div></div>` : cc?.results?.length ? `<p class="muted" style="margin:0 0 8px"><b>Caucus results:</b> ${cc.results.map(esc).join('; ')}</p>` : '';
+  if ($('caucus-count')) $('caucus-count').onclick = () => { if (confirm('Count the caucus vote and assign the posts?')) admin({ type: 'caucus-count' }, 'Caucus vote counted'); };
   $('vacancies').innerHTML = vacant.length ? `<b>Vacant:</b> ${vacant.map((r) => esc(roleLabel(r))).join(', ')}` : 'Every leadership and committee post is filled.';
   if (inUse(card)) return;
   const all = ALL_POSTS;

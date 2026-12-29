@@ -137,6 +137,7 @@ export async function handle(req, { store, env, now = Date.now() }) {
           case 'floor-order': return G.setFloorOrder(state, seatId, body.billIds, now);
           case 'recommit': return G.moveToRecommit(state, seatId, body.billId, now);
           case 'discharge': return G.fileDischarge(state, seatId, body.billId, now);
+          case 'caucus-vote': return G.castCaucusBallot(state, seatId, body.votes);
           case 'request-project': return G.requestProject(state, seatId, body.billId, body.text, now);
           case 'decide-project': return G.decideProject(state, seatId, body.projectId, !!body.approve, now);
           case 'add-project': return G.addProject(state, seatId, body.billId, body.seatId, body.text, now);
@@ -220,6 +221,7 @@ export async function handle(req, { store, env, now = Date.now() }) {
             case 'floor-order': return G.setFloorOrder(state, 'instructor', body.billIds, now);
             case 'recommit': return G.moveToRecommit(state, 'instructor', body.billId, now);
             case 'discharge': return G.fileDischarge(state, 'instructor', body.billId, now);
+            case 'caucus-count': return G.countCaucus(state, now);
             case 'decide-project': return G.decideProject(state, 'instructor', body.projectId, !!body.approve, now);
             case 'add-project': return G.addProject(state, 'instructor', body.billId, body.seatId, body.text, now);
             case 'vacate-stance': return G.setVacateStance(state, 'instructor', body.stance);

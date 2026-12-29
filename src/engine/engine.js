@@ -499,8 +499,8 @@ export function capitalFor(role) {
 // Each reform's effect on the rules object. The engine reads only the rules object,
 // so a reform changes behavior from the next vote on.
 export const REFORMS = {
-  'caucus-chairs': { label: 'Caucus elects chairs', apply: (r) => ({ ...r, chairSelection: 'caucus' }), centralization: 10 },
-  'chair-term-limits': { label: 'Term limits for chairs', apply: (r) => ({ ...r, chairTermLimits: true }), centralization: 5 },
+  'caucus-chairs': { label: 'Party caucuses elect leaders, chairs and ranking members (from the next Congress)', apply: (r) => ({ ...r, chairSelection: 'caucus' }), centralization: 10 },
+  'chair-term-limits': { label: 'Term limits: no one keeps the same gavel in the next Congress', apply: (r) => ({ ...r, chairTermLimits: true }), centralization: 5 },
   'speaker-names-rules': { label: 'Speaker controls the Rules Committee (leaders choose each bill\'s rule)', apply: (r) => ({ ...r, speakerControlsRules: true, cueSource: 'leader' }), centralization: 20 },
   'closed-rules-default': { label: 'Closed or structured rules by default', apply: (r) => ({ ...r, defaultRule: 'structured' }), centralization: 15 },
   'open-rules-default': { label: 'Open rules by default', apply: (r) => ({ ...r, defaultRule: 'open' }), centralization: -15 },

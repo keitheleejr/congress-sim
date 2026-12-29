@@ -219,7 +219,7 @@ export function setWeights(state0, seatId, weights) {
   const w = { reelection: +weights.reelection, policy: +weights.policy, influence: +weights.influence };
   if (Object.values(w).some((v) => !Number.isInteger(v) || v < 2)) throw new GameError('Each weight must be a whole number, at least 2');
   if (w.reelection + w.policy + w.influence !== 10) throw new GameError('Weights must add up to 10');
-  if (state.phase !== 'setup') throw new GameError('Goals lock when the House opens');
+  if (state.phase !== 'setup' || (state.congress ?? 1) > 1) throw new GameError('Goals lock when the House opens');
   state.students[seat.studentId].weights = w;
   return state;
 }
@@ -1632,6 +1632,14 @@ export function holdElection(state0, { swingToMajority = -2 } = {}, now = 0) {
   }
   if (!final) endCongress(state);
   const changes = organizeHouse(state, oldMajority);
+  if (!final) {
+    changes.push(...applyTermLimits(state));
+    // The new Congress organizes before it opens; with the caucus reform, each party's
+    // students elect their own leaders, chairs and ranking members.
+    state.phase = 'setup';
+    state.caucus = state.rules.chairSelection === 'caucus' ? { open: true, ballots: {} } : null;
+    if (state.caucus) changes.push('The party caucuses will elect their leaders, chairs and ranking members');
+  }
   const entry = { n: held + 1, type, cycle: state.cycle, results, counts, swingToMajority, flipped: oldMajority !== state.majorityParty, changes: [...moves, ...changes], final };
   (state.elections ??= []).push(entry);
   state.midterm = entry; // the latest, for older screens
@@ -1644,6 +1652,76 @@ export function holdElection(state0, { swingToMajority = -2 } = {}, now = 0) {
   return state;
 }
 export const holdMidterm = holdElection; // older name
+
+// ---------- Term limits and caucus elections ----------
+
+// With term limits, nobody keeps the same gavel into the next Congress. Students' posts go
+// vacant for reassignment (or the caucus); a simulated member's post passes to another
+// simulated member of the same party on that committee.
+function applyTermLimits(state) {
+  if (!state.rules.chairTermLimits) return [];
+  const out = [];
+  const rand = mulberry32(state.seed + state.cycle * 7);
+  for (const seat of state.seats.filter((x) => /^(chair|ranking)-/.test(x.role ?? ''))) {
+    const role = seat.role;
+    const key = role.replace(/^(chair|ranking)-/, '');
+    seat.role = seat.studentId ? seat.kind ?? 'member' : null;
+    if (seat.studentId) { out.push(`Term limits: ${describe(state, seat)} gives up the gavel (${titleOf(role)})`); continue; }
+    const pool = state.seats.filter((x) => x.id !== seat.id && !x.studentId && !x.role && x.party === seat.party && x.committees.includes(key));
+    const next = pool[Math.floor(rand() * pool.length)];
+    if (next) next.role = role;
+  }
+  return out;
+}
+
+export function caucusPosts(state, party) {
+  const lead = party === state.majorityParty ? ['speaker', 'majority-leader'] : ['minority-leader'];
+  return [...lead, ...Object.keys(COMMITTEES).map((c) => `${party === state.majorityParty ? 'chair' : 'ranking'}-${c}`)];
+}
+
+// A student's caucus ballot: { post: seatId } for posts of their own party, each choosing a
+// fellow student of that party (or leaving the post to a simulated member by omitting it).
+export function castCaucusBallot(state0, seatId, votes = {}) {
+  const state = clone(state0);
+  if (!state.caucus?.open) throw new GameError('No caucus election is open');
+  const seat = seatOf(state, seatId);
+  const posts = caucusPosts(state, seat.party);
+  const clean = {};
+  for (const [post, choice] of Object.entries(votes ?? {})) {
+    if (!posts.includes(post) || !choice) continue;
+    const c = seatOf(state, choice);
+    if (!c.studentId || c.party !== seat.party) throw new GameError('Vote for students of your own party');
+    clean[post] = choice;
+  }
+  state.caucus.ballots[seat.studentId] = clean;
+  return state;
+}
+
+// Count the caucus vote. Posts are filled in order (leaders first, then committees), each
+// going to the student with the most votes who doesn't already hold a post. Posts nobody
+// voted on stay as they are.
+export function countCaucus(state0, now = 0) {
+  let state = clone(state0);
+  if (!state.caucus?.open) throw new GameError('No caucus election is open');
+  const results = [];
+  for (const party of ['R', 'D']) {
+    const voters = Object.values(state.students).filter((st) => st.seatId && seatOf(state, st.seatId).party === party);
+    const taken = new Set();
+    for (const post of caucusPosts(state, party)) {
+      const tally = {};
+      for (const st of voters) { const c = state.caucus.ballots[st.id]?.[post]; if (c) tally[c] = (tally[c] ?? 0) + 1; }
+      const winner = Object.entries(tally).sort((a, b) => b[1] - a[1]).map(([id]) => id).find((id) => !taken.has(id));
+      if (!winner) continue;
+      taken.add(winner);
+      state = assignRole(state, winner, post, now);
+      results.push(`${describe(state, seatOf(state, winner))} elected ${titleOf(post)} (${tally[winner]} vote${tally[winner] === 1 ? '' : 's'})`);
+    }
+  }
+  state.caucus = { ...state.caucus, open: false, results };
+  for (const r of results) log(state, now, `Caucus: ${r}`);
+  if (!results.length) log(state, now, 'Caucus: no votes cast; posts stay as they are');
+  return state;
+}
 
 // ---------- Organizing a new Congress ----------
 
@@ -1727,7 +1805,7 @@ function rebalanceCommittee(state, key) {
 const TITLES = {
   speaker: 'Speaker', 'majority-leader': 'Majority Leader', 'minority-leader': 'Minority Leader',
 };
-const titleOf = (role) => TITLES[role] ?? role;
+const titleOf = (role) => TITLES[role] ?? (role?.startsWith('chair-') ? `${COMMITTEES[role.slice(6)]?.name ?? role} chair` : role?.startsWith('ranking-') ? `ranking member, ${COMMITTEES[role.slice(8)]?.name ?? role}` : role);
 
 // Instructor: give a post to a seat (party leadership elections, filling a vacancy).
 // The post's current holder, if any, becomes a rank-and-file member.
@@ -1776,6 +1854,7 @@ export function viewFor(state, seatId) {
     majorityParty: state.majorityParty,
     congress: state.congress ?? 1,
     floorSchedule: floorSchedule(state),
+    caucus: state.caucus ? { open: !!state.caucus.open, voted: Object.keys(state.caucus.ballots ?? {}).length, results: state.caucus.results ?? null } : null,
     projects: state.projects ?? [],
     petitions: (state.petitions ?? []).map((p) => ({ ...p, needed: petitionNeeded(state, p), count: p.signers.length + p.botSigners.length, botCount: p.botSigners.length, botSigners: undefined })),
     elections: { held: electionsHeld(state), next: electionsHeld(state) < MAX_ELECTIONS ? electionType(state) : null, gameOver: !!state.gameOver },
@@ -1804,6 +1883,8 @@ export function viewFor(state, seatId) {
       agenda: me.agenda ?? null,
       elections: myStudent?.elections ?? [],
       whipBills: whipBillsFor(state, me.id),
+      caucusBallot: myStudent && state.caucus?.open ? state.caucus.ballots?.[myStudent.id] ?? null : null,
+      caucusPosts: state.caucus?.open ? caucusPosts(state, me.party) : [],
       favors: Object.fromEntries(Object.entries(state.favors).map(([b, f]) => [b, f])),
       outcomes: state.lastWeek?.summaries?.[me.id] ?? null,
     } : null,

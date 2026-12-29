@@ -896,3 +896,38 @@ test('cutting committee staff makes members follow party leaders, even in markup
   g = adoptReform(adoptReform(g, 'speaker-names-rules'), 'restore-committee-staff');
   assert.equal(g.rules.cueSource, 'leader', 'other leadership reforms still hold');
 });
+
+test('term limits rotate every gavel at the midterm; the new Congress organizes before it opens', async () => {
+  const { holdElection, assignRole } = await import('../src/game/game.js');
+  let g = newGame({ roster });
+  const st = g.seats.find((s) => s.studentId && s.party === g.majorityParty);
+  g = assignRole(g, st.id, 'chair-science');
+  const botChair = g.seats.find((s) => s.role === 'chair-agriculture').id;
+  g = adoptReform(advancePhase(g), 'chair-term-limits');
+  g = holdElection(g, { swingToMajority: 3 });
+  assert.equal(g.phase, 'setup', 'the 2nd Congress organizes first');
+  assert.ok(!g.seats.some((s) => s.id === botChair && s.role === 'chair-agriculture'), 'a simulated chair hands over the gavel');
+  assert.ok(g.seats.some((s) => s.role === 'chair-agriculture' || s.role === 'ranking-agriculture'), 'someone else takes it');
+  const me = g.seats.find((s) => s.studentId === st.studentId);
+  assert.ok(!/^(chair|ranking)-science$/.test(me.role), 'the student gives it up');
+  assert.throws(() => setWeights(g, me.id, { reelection: 4, policy: 3, influence: 3 }), /lock/);
+});
+
+test('caucus elections: a reform that lets each party elect its own posts in the next Congress', async () => {
+  const { holdElection, castCaucusBallot, countCaucus } = await import('../src/game/game.js');
+  let g = adoptReform(advancePhase(newGame({ roster })), 'caucus-chairs');
+  g = holdElection(g, { swingToMajority: 3 });
+  assert.ok(g.caucus?.open);
+  const maj = g.seats.filter((s) => s.studentId && s.party === g.majorityParty);
+  const min = g.seats.filter((s) => s.studentId && s.party !== g.majorityParty);
+  assert.throws(() => castCaucusBallot(g, maj[0].id, { speaker: min[0].id }), /your own party/);
+  for (const s of maj) g = castCaucusBallot(g, s.id, { speaker: maj[0].id, 'chair-rules': maj[1].id, 'majority-leader': maj[0].id });
+  for (const s of min) g = castCaucusBallot(g, s.id, { 'minority-leader': min[0].id });
+  g = countCaucus(g);
+  const role = (id) => g.seats.find((s) => s.id === id).role;
+  assert.equal(role(maj[0].id), 'speaker');
+  assert.equal(role(maj[1].id), 'chair-rules');
+  assert.equal(role(min[0].id), 'minority-leader');
+  assert.notEqual(g.seats.find((s) => s.role === 'majority-leader')?.id, maj[0].id, 'one post per student');
+  assert.equal(g.caucus.open, false);
+});
