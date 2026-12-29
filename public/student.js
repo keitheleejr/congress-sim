@@ -73,7 +73,7 @@ function render() {
   if (mySeat) {
     $('seat-card').className = `card seat-card seat-${mySeat.party}`;
     $('seat-card').innerHTML = `
-      <div class="between" style="display:block"><h2>My seat</h2>${seatTitle(mySeat).split(' · ').map((t) => `<div class="muted" style="font-size:14px;margin-top:2px">${esc(t)}</div>`).join('')}</div>
+      <div class="between" style="display:block"><h2>${esc(me.name ?? 'My seat')}</h2>${seatTitle(mySeat).split(' · ').map((t) => `<div class="muted" style="font-size:14px;margin-top:2px">${esc(t)}</div>`).join('')}</div>
       <p style="margin:8px 0 0;font-weight:600">${esc(mySeat.districtName)} · <span class="party-${mySeat.party}">${mySeat.party === 'R' ? 'Republican' : 'Democrat'}</span></p>
       <p class="muted" style="margin:4px 0 0">District lean ${mySeat.lean > 0 ? 'R+' + mySeat.lean : mySeat.lean < 0 ? 'D+' + -mySeat.lean : 'even'}${mySeat.committees.length ? ' · ' + mySeat.committees.map((c) => COMMITTEE_LABELS[c]).join(', ') : ''}</p>
       <div class="stat-grid">
