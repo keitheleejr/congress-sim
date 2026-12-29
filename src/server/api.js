@@ -43,6 +43,15 @@ function studentSeat(state, code) {
   return { student: st, seatId: st.seatId };
 }
 
+async function readBallots(store, voteId) {
+  const ballots = {};
+  for (const k of await store.list(`ballots/${voteId}/`)) {
+    const b = (await store.getJSON(k))?.value;
+    if (b) ballots[b.seatId] = b.choice;
+  }
+  return ballots;
+}
+
 function requireInstructor(req, env) {
   const key = req.headers.get('x-instructor-key');
   if (!env.INSTRUCTOR_KEY) throw new G.GameError('INSTRUCTOR_KEY is not set on the server', 500);
@@ -103,10 +112,15 @@ export async function handle(req, { store, env, now = Date.now() }) {
         await store.setJSON(`ballots/${ballot.voteId}/${seatId}`, { ...ballot, at: now });
         return json({ ok: true, ballot });
       }
+      // Closing a vote needs the ballots, which live outside the game state.
+      let closeBallots = null;
+      if (body.type === 'close-vote') closeBallots = await readBallots(store, body.voteId);
       const next = await updateGame(store, (state) => {
         const { seatId } = studentSeat(state, code);
         if (!seatId) throw new G.GameError('You no longer hold a seat', 403);
         switch (body.type) {
+          case 'open-vote': return G.openVoteAs(state, seatId, { billId: body.billId, kind: body.kind, amendmentId: body.amendmentId }, now);
+          case 'close-vote': return G.closeVoteAs(state, seatId, body.voteId, closeBallots, now);
           case 'weights': return G.setWeights(state, seatId, body.weights);
           // Students describe bills and amendments; only the instructor sets positions.
           case 'introduce': return G.introduceBill(state, seatId, { title: body.bill?.title, committee: body.bill?.committee, description: body.bill?.description, kind: body.bill?.kind, crCycles: body.bill?.crCycles, position: null }, now);
@@ -184,19 +198,13 @@ export async function handle(req, { store, env, now = Date.now() }) {
           await store.setJSON('game', body.state);
           return json({ ok: true });
         }
+        const closeBallots = body.type === 'close-vote' ? await readBallots(store, body.voteId) : null;
         const next = await updateGame(store, async (state) => {
           switch (body.type) {
             case 'advance': return G.advancePhase(state, now);
             case 'open-vote': return G.openVote(state, body, now);
-            case 'close-vote': {
-              const keys = await store.list(`ballots/${body.voteId}/`);
-              const ballots = {};
-              for (const k of keys) {
-                const b = (await store.getJSON(k))?.value;
-                if (b) ballots[b.seatId] = b.choice;
-              }
-              return G.closeVote(state, body.voteId, ballots, now);
-            }
+            case 'close-vote': return G.closeVote(state, body.voteId, closeBallots, now);
+            case 'score-amendment': return G.scoreAmendment(state, body.amendmentId, body.position, now);
             case 'cue': return G.setCue(state, body.seatId, body.billId, body.cue);
             case 'rule': return G.setRule(state, 'instructor', body.billId, body.rule);
             case 'score': return G.scoreBill(state, body.billId, body.position, now);

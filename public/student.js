@@ -148,6 +148,7 @@ function renderRest() {
   renderOutcomes();
   renderMoodAlert(mySeat);
   renderMembers();
+  renderGavel(mySeat);
   renderRecognize(mySeat);
   renderFloor(mySeat);
   renderScale(me);
@@ -305,6 +306,57 @@ function sponsorControls(bill, mySeat) {
 }
 
 // ---------- Floor powers ----------
+
+// The gavel: a committee chair calls and closes markup votes on their committee's bills; the
+// Speaker calls and closes every floor vote. Amendment votes wait for the instructor's score.
+function renderGavel(mySeat) {
+  const card = $('gavel-card');
+  const r = mySeat?.role ?? '';
+  const chairOf = r.startsWith('chair-') ? r.slice(6) : null;
+  const isSpeaker = r === 'speaker';
+  if ((!chairOf || chairOf === 'rules') && !isSpeaker) { card.classList.add('hidden'); return; }
+  const open = view.votes.find((v) => v.status === 'open');
+  const openBill = open ? view.bills.find((b) => b.id === open.billId) : null;
+  const mineOpen = open && (open.members ? chairOf && openBill?.committee === chairOf : isSpeaker);
+  const items = [];
+  const sched = view.floorSchedule ?? [];
+  if (chairOf) {
+    for (const b of view.bills.filter((x) => x.stage === 'committee' && x.committee === chairOf)) {
+      if (b.position === null) items.push({ b, label: 'waiting for your instructor to score it' });
+      else items.push({ b, kind: 'committee', label: 'Committee vote' });
+    }
+  }
+  if (isSpeaker) {
+    for (const id of sched) {
+      const b = view.bills.find((x) => x.id === id);
+      if (b.stage !== 'floor') { items.push({ b, label: 'waiting on a rule' }); continue; }
+      if (b.recommit?.status === 'pending') items.push({ b, kind: 'recommit', label: 'Motion to recommit' });
+      else items.push({ b, kind: 'floor', label: 'Passage' });
+    }
+    for (const b of view.bills.filter((x) => x.stage === 'vetoed')) items.push({ b, kind: 'override', label: 'Veto override' });
+  }
+  const amends = (view.amendments ?? []).filter((a) => a.status === 'pending').filter((a) => {
+    const b = view.bills.find((x) => x.id === a.billId);
+    return b && (b.stage === 'committee' ? chairOf === b.committee : isSpeaker && b.stage === 'floor');
+  });
+  if (!items.length && !amends.length && !mineOpen) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  if (inUse(card)) return;
+  const nextId = sched.find((id) => view.bills.find((b) => b.id === id)?.stage === 'floor');
+  card.innerHTML = `<div class="between"><h2>${isSpeaker ? 'The Speaker\'s gavel' : 'Your committee\'s gavel'}</h2><span class="muted">${isSpeaker ? 'You call floor votes' : `You call votes in ${esc(COMMITTEE_LABELS[chairOf])}`}</span></div>
+    ${mineOpen ? `<div class="card notice" style="margin:0 0 12px;padding:12px 14px"><b>Vote open:</b> ${esc(openBill.num)} ${esc(openBill.title)} · ${open.kind === 'recommit' ? 'motion to recommit' : open.kind}<div class="muted" style="margin-top:4px">${view.openVoteCount ?? 0} student${view.openVoteCount === 1 ? '' : 's'} have voted. Close it when you're ready; holding it open is your call.</div>
+      <div class="row" style="margin-top:8px"><button class="btn primary" type="button" id="gavel-close">Close the vote</button></div></div>` : ''}
+    ${open && !mineOpen ? `<p class="muted" style="margin:0 0 8px">Another vote is open (${esc(openBill?.num ?? '')}). Wait for it to close before calling one.</p>` : ''}
+    ${items.map((x) => `<div class="between" style="border-top:1px solid var(--line-soft);padding:9px 0;align-items:center">
+      <div><b>${esc(x.b.num)}</b> ${esc(x.b.title)}${isSpeaker && x.b.id === nextId ? ' <span class="pill committee">Next on the schedule</span>' : ''}<div class="muted">${x.label}</div></div>
+      ${x.kind && !open ? `<button class="btn small primary" type="button" data-call="${x.b.id}" data-kind="${x.kind}">Call the vote</button>` : ''}</div>`).join('')}
+    ${amends.map((a) => { const b = view.bills.find((x) => x.id === a.billId); const ready = a.position !== null && a.position !== undefined; return `<div class="between" style="border-top:1px solid var(--line-soft);padding:9px 0;align-items:center">
+      <div>Amendment to <b>${esc(b.num)}</b>: “${esc(a.note)}”<div class="muted">${ready ? 'Ready for a vote' : 'Waiting for your instructor to score it'}</div></div>
+      ${ready && !open ? `<button class="btn small primary" type="button" data-call-am="${a.id}">Call the vote</button>` : ''}</div>`; }).join('')}`;
+  card.querySelectorAll('[data-call]').forEach((b) => (b.onclick = () => act({ type: 'open-vote', billId: b.dataset.call, kind: b.dataset.kind }, 'Vote open')));
+  card.querySelectorAll('[data-call-am]').forEach((b) => (b.onclick = () => act({ type: 'open-vote', amendmentId: b.dataset.callAm }, 'Vote open')));
+  if ($('gavel-close')) $('gavel-close').onclick = () => { if (confirm('Close the vote now?')) act({ type: 'close-vote', voteId: open.id }, 'Vote closed'); };
+}
 
 // Speaker (floor) and committee chairs (markup): recognize members waiting to speak.
 function renderRecognize(mySeat) {

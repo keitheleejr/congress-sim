@@ -32,6 +32,12 @@
   .goals .card { padding: 16px; }
   .goals .card .k { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 18px; }
   .goals .card p { font-size: 14px; margin: 6px 0 0; line-height: 1.5; }
+  .rules-list li { margin: 6px 0; }
+  .reform-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+  .reform-grid .card { padding: 16px 18px; }
+  .reform-grid h4 { margin: 0; font: 700 16px 'Space Grotesk', sans-serif; }
+  .reform-grid p { font-size: 14.5px; margin: 6px 0 0; line-height: 1.55; }
+  @media (max-width: 720px) { .reform-grid { grid-template-columns: 1fr; } }
   .pull { border-left: 4px solid var(--accent); padding: 4px 0 4px 16px; color: var(--muted); font-size: 17px; }
   footer { border-top: 1px solid var(--line); padding: 20px 24px; color: var(--muted); font-size: 14px; text-align: center; }
   @media (max-width: 720px) {
@@ -100,9 +106,40 @@
   </section>
 
   <section>
-    <h2>Changing the rules</h2>
-    <p>Over the semester the House can reform itself. It can give the Speaker control over floor rules, let leaders bypass committees, cut committee staff, ban or restore earmarks, or move power back to chairs and the rank and file. Each reform changes who holds the agenda and how members get cues. The chamber display tracks how centralized the House has become. Watching that power shift, and noticing who benefits, is one of the main lessons of the game.</p>
+    <h2>The rules of the House</h2>
+    <p>The game opens under the rules of a 1970s House, often called committee government. Power is spread out, and committee chairs matter as much as party leaders.</p>
+    <ul class="rules-list">
+      <li><b>Members take their cues from committee chairs.</b> When a simulated member is unsure, they follow their committee chair (or ranking member, for the minority).</li>
+      <li><b>Chairs run markup.</b> A committee's chair calls and closes its votes. Members of the committee offer amendments and speak, and the chair decides whom to recognize.</li>
+      <li><b>The Rules Committee writes the rule.</b> The Rules chair gives each bill that clears committee an open, structured or closed rule. Open rules are the default: anyone can offer floor amendments.</li>
+      <li><b>The Speaker runs the floor.</b> The Speaker recognizes members, and calls and closes every floor vote. Holding a vote open is part of the job.</li>
+      <li><b>The Majority Leader sets the schedule.</b> The floor schedule says which bill comes up next. A Speaker can take a bill out of order, but everyone sees it.</li>
+      <li><b>The minority gets one last word.</b> Before a passage vote, the Minority Leader can move to recommit, sending the bill back to committee if a majority agrees.</li>
+      <li><b>Bills need the Senate and the President.</b> The Senate waters down bills that can't reach 60 votes and blocks bills its majority opposes. The President vetoes bills far from the White House. An override takes two-thirds of both chambers.</li>
+    </ul>
   </section>
+
+  <section>
+    <h2>Reforms on the table</h2>
+    <p>The House can vote to change its own rules, and each new Congress is a natural moment to do it. Some reforms change how the game itself works. Others change the norms of our House, which your instructor applies in class. Either way, the question to ask is who gains power and who loses it.</p>
+    <h3 style="margin-top:14px">Reforms that change the game's machinery</h3>
+    <div class="reform-grid">
+      <div class="card"><h4>Speaker controls the Rules Committee</h4><p>The Speaker, not the Rules chair, decides each bill's rule, and simulated members start taking their cues from party leaders instead of committee chairs. A bill leadership dislikes can sit with no rule at all. This is the 1975 reform that began the shift to party government.</p></div>
+      <div class="card"><h4>Leadership may bypass committee</h4><p>The Speaker and Majority Leader can send a bill straight to the floor, skipping markup. Members also shift to following party leaders.</p></div>
+      <div class="card"><h4>Closed or structured rules by default</h4><p>When no student holds the Rules chair, bills reach the floor with limited amendments instead of open debate.</p></div>
+      <div class="card"><h4>Open rules by default</h4><p>Undoes the one above: floor amendments are open again unless the Rules Committee says otherwise.</p></div>
+    </div>
+    <h3 style="margin-top:16px">Reforms that change the norms of our House</h3>
+    <div class="reform-grid">
+      <div class="card"><h4>Caucus elects chairs</h4><p>Chairs answer to their party's caucus rather than to seniority. In our House, the caucus votes on who holds each gavel.</p></div>
+      <div class="card"><h4>Term limits for chairs</h4><p>No one holds the same gavel for more than one Congress. Posts rotate at the midterm.</p></div>
+      <div class="card"><h4>Cut or restore committee staff</h4><p>Cutting staff weakens committees as independent sources of expertise and pushes work toward party leaders. Restoring it does the reverse.</p></div>
+      <div class="card"><h4>Ban or restore earmarks</h4><p>Earmarks let members steer projects to their districts. That is a currency leaders use to win votes, and banning them takes it away.</p></div>
+      <div class="card"><h4>Discharge petition at 50 or 60 signatures</h4><p>A discharge petition lets a majority of members pull a bill out of a committee that is sitting on it. The lower the threshold, the weaker a chair's power to bury a bill.</p></div>
+      <div class="card"><h4>Motion to vacate: one member or nine</h4><p>Sets how many members it takes to force a vote on removing the Speaker. The lower the number, the more a small faction can threaten the Speaker.</p></div>
+    </div>
+  </section>
+
 
   <section>
     <h2>Winning</h2>

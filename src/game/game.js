@@ -774,10 +774,63 @@ export function openVote(state0, { billId, kind, amendment, amendmentId, positio
       : null,
     result: null,
   };
+  // Floor votes taken ahead of the Majority Leader's schedule are flagged.
+  if (!vote.members) {
+    const next = floorSchedule(state0)[0];
+    if (bill.stage === 'floor' && next && next !== billId) { vote.outOfOrder = true; log(state, now, `${bill.num} taken up out of order (the schedule had ${billOf(state, next).num} next)`); }
+  }
   state.votes.push(vote);
   if (vote.amendment?.id) state.amendments.find((x) => x.id === vote.amendment.id).status = 'voting';
   log(state, now, `Vote ${vote.id} opened: ${kind} on ${bill.num}`);
   return state;
+}
+
+// ---------- Who calls votes ----------
+
+// The chair calls votes in their committee's markup; the Speaker calls every floor vote.
+// The instructor can always call or close any vote.
+export function voteCaller(bill, kind) {
+  const inCommittee = kind === 'committee' || (kind === 'amendment' && bill.stage === 'committee');
+  return inCommittee ? `chair-${bill.committee}` : 'speaker';
+}
+
+export function scoreAmendment(state0, amendmentId, position, now = 0) {
+  const state = clone(state0);
+  const am = (state.amendments ?? []).find((x) => x.id === amendmentId);
+  if (!am || am.status !== 'pending') throw new GameError('That amendment is not waiting for a vote');
+  const pos = toPosition(position);
+  if (pos === null) throw new GameError('Set where the amendment moves the bill');
+  am.position = pos;
+  am.from = state.bills.find((b) => b.id === am.billId)?.position ?? am.from;
+  log(state, now, `Amendment ${am.id} scored at ${pos}`);
+  return state;
+}
+
+export function openVoteAs(state0, seatId, { billId, kind, amendmentId }, now = 0) {
+  const seat = seatOf(state0, seatId);
+  let bill;
+  if (amendmentId) {
+    const am = (state0.amendments ?? []).find((x) => x.id === amendmentId);
+    if (!am) throw new GameError('No such amendment', 404);
+    if (am.position === null || am.position === undefined) throw new GameError('Your instructor has not scored that amendment yet');
+    bill = billOf(state0, am.billId);
+    kind = 'amendment';
+  } else bill = billOf(state0, billId);
+  const need = voteCaller(bill, kind);
+  if (seat.role !== need) throw new GameError(need === 'speaker' ? 'The Speaker calls floor votes' : `The ${COMMITTEES[bill.committee].name} chair calls votes in markup`, 403);
+  const state = openVote(state0, amendmentId ? { amendmentId } : { billId, kind }, now);
+  state.votes.at(-1).calledBy = seatId;
+  return state;
+}
+
+export function closeVoteAs(state0, seatId, voteId, ballots = {}, now = 0) {
+  const seat = seatOf(state0, seatId);
+  const vote = state0.votes.find((v) => v.id === voteId);
+  if (!vote || vote.status !== 'open') throw new GameError('That vote is not open');
+  const bill = billOf(state0, vote.billId);
+  const need = vote.members ? `chair-${bill.committee}` : 'speaker';
+  if (seat.role !== need) throw new GameError('Only the member who presides can close this vote', 403);
+  return closeVote(state0, voteId, ballots, now);
 }
 
 export function castBallot(state, seatId, voteId, choice) {

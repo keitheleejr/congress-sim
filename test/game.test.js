@@ -753,3 +753,39 @@ test('the House is continuous: open it, then any stage any time; bills die only 
   if (!['law', 'tabled', 'failed', 'vetoed-final'].includes(before)) assert.equal(g.bills[0].stage, 'died', 'unfinished bills die with the Congress');
   assert.equal(g.congress, 2);
 });
+
+test('chairs call markup votes, the Speaker calls floor votes; amendments need a score first', async () => {
+  const { openVoteAs, closeVoteAs, scoreAmendment, offerAmendment, assignRole, setFloorOrder } = await import('../src/game/game.js');
+  let g = newGame({ roster });
+  const studs = g.seats.filter((s) => s.studentId);
+  const majs = studs.filter((s) => s.party === g.majorityParty);
+  const chair = majs[0].id, speaker = majs[1].id, member = majs[2].id;
+  g = assignRole(g, chair, 'chair-agriculture');
+  g = assignRole(g, speaker, 'speaker');
+  g = joinCommittee(g, member, 'agriculture');
+  g = advancePhase(g);
+  g = introduceBill(g, member, { title: 'Farm bill', committee: 'agriculture', position: 0.1 });
+  assert.throws(() => openVoteAs(g, speaker, { billId: 'HR1', kind: 'committee' }), /chair calls votes in markup/);
+  assert.throws(() => openVoteAs(g, member, { billId: 'HR1', kind: 'committee' }), /chair/);
+  // Amendments: the chair can call the vote only after the instructor scores it.
+  g = offerAmendment(g, member, 'HR1', { note: 'Caps payments' });
+  assert.throws(() => openVoteAs(g, chair, { amendmentId: 'A1' }), /not scored/);
+  g = scoreAmendment(g, 'A1', 0.05);
+  g = openVoteAs(g, chair, { amendmentId: 'A1' });
+  assert.equal(g.votes.at(-1).calledBy, chair);
+  assert.throws(() => closeVoteAs(g, speaker, g.votes.at(-1).id, {}), /presides/);
+  g = closeVoteAs(g, chair, g.votes.at(-1).id, {});
+  g = openVoteAs(g, chair, { billId: 'HR1', kind: 'committee' });
+  g = closeVoteAs(g, chair, g.votes.at(-1).id, { [chair]: 'yes', [member]: 'yes' });
+  // On the floor the Speaker calls it, and taking a bill out of schedule order is flagged.
+  const bot = seatByRole(g, 'chair-science');
+  g = introduceBill(g, bot, { title: 'Chips', committee: 'science', position: 0.1 });
+  g.bills.at(-1).stage = 'floor'; g.bills.at(-1).rule = 'open';
+  g = setFloorOrder(g, 'instructor', [g.bills.at(-1).id]);
+  if (g.bills[0].stage === 'floor') {
+    assert.throws(() => openVoteAs(g, chair, { billId: 'HR1', kind: 'floor' }), /Speaker calls floor votes/);
+    g = openVoteAs(g, speaker, { billId: 'HR1', kind: 'floor' });
+    assert.equal(g.votes.at(-1).outOfOrder, true);
+    g = closeVoteAs(g, speaker, g.votes.at(-1).id, {});
+  }
+});

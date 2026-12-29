@@ -344,7 +344,7 @@ function renderVotePanel() {
     const eligible = state.seats.filter((s) => s.controller === 'student' && (!open.members || open.members.includes(s.id))).length;
     panel.innerHTML = `<h2>Vote open</h2>
       <p style="margin:8px 0 0;font-weight:600">${esc(b.num)} ${esc(b.title)}</p>
-      <p class="muted">${open.kind}${open.amendment ? ` to ${fmtPos(open.amendment.position)}` : ''} · ${pub.openVoteCount ?? 0} of ${eligible} students have voted</p>
+      <p class="muted">${open.kind === 'recommit' ? 'motion to recommit' : open.kind}${open.amendment ? ` to ${fmtPos(open.amendment.position)}` : ''} · ${pub.openVoteCount ?? 0} of ${eligible} students have voted${open.calledBy ? ` · called by ${esc(seatLabel(state.seats.find((x) => x.id === open.calledBy)))}` : ''}${open.outOfOrder ? ' · <b>taken out of schedule order</b>' : ''}</p>
       <div class="row" style="margin-top:10px"><button class="btn primary" id="close-vote" type="button">Close the vote</button></div>`;
     $('close-vote').onclick = () => admin({ type: 'close-vote', voteId: open.id }, 'Vote closed');
     return;
@@ -359,12 +359,13 @@ function renderVotePanel() {
       const who = state.seats.find((x) => x.id === a.author);
       return `<div style="border-top:1px solid var(--line-soft);padding:10px 0">
         <div><b>${esc(b.num)}</b> ${esc(b.title)}</div>
-        <div class="muted">${esc(who ? seatLabel(who) : a.author)} · ${a.scope} · bill now at ${fmtPos(b.position)}</div>
+        <div class="muted">${esc(who ? seatLabel(who) : a.author)} · ${a.scope} · bill now at ${fmtPos(b.position)} · ${a.position === null || a.position === undefined ? '<b>not scored yet</b>' : `scored ${fmtPos(a.position)}; the ${a.scope === 'committee' ? 'chair' : 'Speaker'} can call it`}</div>
         <div style="font-size:14px;margin-top:2px">“${esc(a.note)}”</div>
         <div class="row" style="margin-top:6px;flex-wrap:nowrap">
           <label for="ampos-${a.id}" style="margin:0;white-space:nowrap">Moves it to</label>
           <input id="ampos-${a.id}" type="number" min="-1" max="1" step="0.05" value="${a.position ?? b.position}" style="width:90px;min-height:34px">
-          <button class="btn small primary" type="button" data-open-am="${a.id}">Open vote</button>
+          <button class="btn small ${a.position === null || a.position === undefined ? 'primary' : ''}" type="button" data-score-am="${a.id}">${a.position === null || a.position === undefined ? 'Score' : 'Rescore'}</button>
+          <button class="btn small" type="button" data-open-am="${a.id}">Open vote</button>
         </div>
       </div>`;
     }).join('')}<hr style="border:none;border-top:1px solid var(--line);margin:12px 0">` : '';
@@ -389,6 +390,8 @@ function renderVotePanel() {
       </div>
       <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">Open the vote</button></div>
     </form>` : '<p class="muted">No bill is at a stage for a vote.</p>'}`;
+  panel.querySelectorAll('[data-score-am]').forEach((b) => (b.onclick = () =>
+    admin({ type: 'score-amendment', amendmentId: b.dataset.scoreAm, position: +$(`ampos-${b.dataset.scoreAm}`).value }, 'Amendment scored')));
   panel.querySelectorAll('[data-open-am]').forEach((b) => (b.onclick = () =>
     admin({ type: 'open-vote', amendmentId: b.dataset.openAm, position: +$(`ampos-${b.dataset.openAm}`).value }, 'Amendment vote opened')));
   const f = $('vote-form');
