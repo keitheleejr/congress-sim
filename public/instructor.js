@@ -1,4 +1,4 @@
-import { api, toast, esc, fmtPos, roleLabel, seatTitle, COMMITTEE_LABELS, ALL_POSTS, STAGE_LABELS, ballotLabel } from './shared.js';
+import { api, toast, esc, fmtPos, roleLabel, seatTitle, ordinal, COMMITTEE_LABELS, ALL_POSTS, STAGE_LABELS, ballotLabel } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
 let key = sessionStorage.getItem('cs-key');
@@ -6,7 +6,6 @@ let state = null;
 let pub = null;
 let settingUp = false; // true while the 'new game' form replaces a running game
 
-const NEXT = { setup: 'Start cycle 1: introduction', introduction: 'Go to committee markup', committee: 'Go to rules and whipping', rules: 'Go to the floor', floor: 'Go to outcomes', outcomes: 'Start the next cycle' };
 // Only a field someone is typing in or choosing from blocks a redraw; a clicked button does not.
 const inUse = (el) => { const a = document.activeElement; return !!a && el.contains(a) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(a.tagName) && a.type !== 'file'; };
 
@@ -55,7 +54,7 @@ function render() {
   if (!state) { $('status').textContent = 'No game yet'; return; }
 
   const pres = state.settings.presidentParty ?? (state.settings.presidentIdeal < 0 ? 'D' : 'R');
-  $('status').textContent = `Congress ${state.congress ?? 1} · Cycle ${state.cycle} · ${pub.phaseLabel} · R ${state.seats.filter((s) => s.party === 'R').length}, D ${state.seats.filter((s) => s.party === 'D').length} · ${state.majorityParty === 'R' ? 'Republican' : 'Democratic'} majority · ${pres === 'R' ? 'Republican' : 'Democratic'} President${state.senate ? ` · Senate ${state.senate.majorityParty} ${state.senate.seats[state.senate.majorityParty]}-${100 - state.senate.seats[state.senate.majorityParty]}${state.senate.filibuster ? '' : ', no filibuster'}` : ''}`;
+  $('status').textContent = `${ordinal(state.congress ?? 1)} Congress · ${state.phase === 'setup' ? pub.phaseLabel : `Week ${state.cycle}`} · R ${state.seats.filter((s) => s.party === 'R').length}, D ${state.seats.filter((s) => s.party === 'D').length} · ${state.majorityParty === 'R' ? 'Republican' : 'Democratic'} majority · ${pres === 'R' ? 'Republican' : 'Democratic'} President${state.senate ? ` · Senate ${state.senate.majorityParty} ${state.senate.seats[state.senate.majorityParty]}-${100 - state.senate.seats[state.senate.majorityParty]}${state.senate.filibuster ? '' : ', no filibuster'}` : ''}`;
   const held = electionsHeld();
   const etype = nextElectionType();
   const ename = etype === 'general' ? 'general election' : 'midterm';
@@ -65,9 +64,11 @@ function render() {
   $('midterm').closest('.row').classList.toggle('hidden', held >= 2);
   $('swing').closest('.card').querySelector('label[for="swing"]')?.classList.toggle('hidden', held >= 2);
   $('swing').classList.toggle('hidden', held >= 2);
-  $('midterm-context').textContent = held >= 2 ? 'Both elections are done and the game is over. Download final scores below.' : `${final ? `This election ends the game: students who lose leave the House with their scores locked.` : `This election opens Congress ${(state.congress ?? 1) + 1}. Students who lose come back as freshmen in a seat their party picked up, and lose any post; you reassign posts and committees afterward.`} ${state.majorityParty === 'R' ? 'Republicans' : 'Democrats'} hold the majority; the President is a ${pres === 'R' ? 'Republican' : 'Democrat'}. ${etype === 'midterm' ? `In a midterm the President's party usually loses ground, so the suggested swing starts 2 points against the ${pres === state.majorityParty ? 'majority' : 'minority'}.` : 'In a presidential year the President\'s approval carries the swing, with no built-in penalty.'} Adjust it for real-world news if you like.`;
-  $('phase-line').textContent = `Now: ${pub.phaseLabel}`;
-  $('advance').textContent = NEXT[state.phase];
+  $('midterm-context').textContent = held >= 2 ? 'Both elections are done and the game is over. Download final scores below.' : `${final ? `This election ends the game: students who lose leave the House with their scores locked.` : `This election opens the ${ordinal((state.congress ?? 1) + 1)} Congress. Students who lose come back as freshmen in a seat their party picked up, and lose any post; you reassign posts and committees afterward.`} ${state.majorityParty === 'R' ? 'Republicans' : 'Democrats'} hold the majority; the President is a ${pres === 'R' ? 'Republican' : 'Democrat'}. ${etype === 'midterm' ? `In a midterm the President's party usually loses ground, so the suggested swing starts 2 points against the ${pres === state.majorityParty ? 'majority' : 'minority'}.` : 'In a presidential year the President\'s approval carries the swing, with no built-in penalty.'} Adjust it for real-world news if you like.`;
+  $('phase-line').textContent = state.phase === 'setup'
+    ? 'The House is organizing. Students set their goals; you hand out posts and committee seats. Bills can be filed now; votes wait until the House opens.'
+    : `Week ${state.cycle} of the ${ordinal(state.congress ?? 1)} Congress. Committee markup, rules and floor votes can all happen at any time. End the week to pay out capital, check the funding deadline and send each student a summary.`;
+  $('advance').textContent = state.phase === 'setup' ? `Open the ${ordinal(state.congress ?? 1)} Congress` : `End week ${state.cycle}`;
 
   renderVotePanel();
   renderFloorSchedule();
@@ -98,13 +99,13 @@ function render() {
   const m = state.midterm;
   const last = (state.elections ?? []).at(-1) ?? m;
   $('midterm-result').innerHTML = last
-    ? `<b>${(last.type ?? state.settings.electionType ?? 'midterm') === 'general' ? 'General election' : 'Midterm'} (cycle ${last.cycle}):</b> R ${last.counts.R ?? 0}, D ${last.counts.D ?? 0}${last.flipped ? ` — majority flipped to ${state.majorityParty}` : (last.counts.R === last.counts.D ? ' — a tie; the sitting majority keeps control' : ' — no change in majority')}. ${last.results.filter((r) => !r.won).length} seats changed hands.<br>
+    ? `<b>${(last.type ?? state.settings.electionType ?? 'midterm') === 'general' ? 'General election' : 'Midterm'} (week ${last.cycle}):</b> R ${last.counts.R ?? 0}, D ${last.counts.D ?? 0}${last.flipped ? ` — majority flipped to ${state.majorityParty}` : (last.counts.R === last.counts.D ? ' — a tie; the sitting majority keeps control' : ' — no change in majority')}. ${last.results.filter((r) => !r.won).length} seats changed hands.<br>
       <b>Students:</b> ${Object.values(state.students).filter((st) => st.election).map((st) => `${esc(st.name)} ${st.election.won ? 'reelected' : `<b style="color:var(--warn)">defeated</b>${st.election.newDistrict ? ` (back as freshman, ${esc(st.election.newDistrict)})` : ''}`} (${Math.round(st.election.odds * 100)}% odds)`).join('; ')}<br>
       <button class="btn small" type="button" id="dl-scores" style="margin-top:8px">${held >= 2 ? 'Final scores' : 'Scores'} (CSV)</button><br>${(last.changes ?? []).map(esc).join('<br>')}`
     : '';
 
   if ($('dl-scores')) $('dl-scores').onclick = () => download('scores', 'congress-sim-final-scores.csv');
-  $('log').innerHTML = [...state.log].reverse().slice(0, 60).map((l) => `<div>Cycle ${l.cycle}: ${esc(l.text)}</div>`).join('');
+  $('log').innerHTML = [...state.log].reverse().slice(0, 60).map((l) => `<div>Week ${l.cycle}: ${esc(l.text)}</div>`).join('');
 }
 
 const POSTS = {
@@ -145,7 +146,7 @@ async function renderMood() {
   $('mood-maj').textContent = ballotLabel(mood.majority, state.majorityParty);
   $('mood-swing').innerHTML = `${m.electionType === 'general' ? 'General election' : 'Midterm'} swing suggested by the mood: <b>${m.suggestedSwing > 0 ? '+' : ''}${m.suggestedSwing}</b> toward the majority.`;
   if (!inUse($('midterm').closest('.card')) && !state.midterm) $('swing').value = m.suggestedSwing;
-  $('mood-history').innerHTML = (mood.history ?? []).slice(-8).reverse().map((h) => `Cycle ${h.cycle}: ${esc(h.title)} <span style="white-space:nowrap">(Pres ${h.dp >= 0 ? '+' : ''}${h.dp}, maj ${h.dm >= 0 ? '+' : ''}${h.dm})</span>`).join('<br>');
+  $('mood-history').innerHTML = (mood.history ?? []).slice(-8).reverse().map((h) => `Week ${h.cycle}: ${esc(h.title)} <span style="white-space:nowrap">(Pres ${h.dp >= 0 ? '+' : ''}${h.dp}, maj ${h.dm >= 0 ? '+' : ''}${h.dm})</span>`).join('<br>');
 }
 
 function renderFunding() {
@@ -153,10 +154,10 @@ function renderFunding() {
   $('funding-status').innerHTML = f.status === 'shutdown'
     ? `<b style="color:var(--warn)">Government shut down</b> · ${f.shutdownSessions} session(s) so far. Each session: majority −2, minority −1 district approval.`
     : f.deadlineCycle !== null && f.deadlineCycle !== undefined
-      ? `<b>Funded</b> through the cycle ${f.deadlineCycle} floor session.`
+      ? `<b>Funded</b> through the end of week ${f.deadlineCycle}.`
       : '<b>Funded</b> · no deadline set.';
   if (!inUse($('funding-panel'))) $('fund-cycle').value = f.deadlineCycle ?? state.cycle;
-  $('funding-log').innerHTML = (f.log ?? []).slice(-4).reverse().map((l) => `Cycle ${l.cycle}: ${esc(l.text)}`).join('<br>');
+  $('funding-log').innerHTML = (f.log ?? []).slice(-4).reverse().map((l) => `Week ${l.cycle}: ${esc(l.text)}`).join('<br>');
 }
 
 let deckCache = null;
@@ -349,9 +350,9 @@ function renderVotePanel() {
     return;
   }
   if (inUse(panel)) return;
-  // Votes happen only in the committee session (markup) and the floor session.
-  const votingPhase = state.phase === 'committee' ? 'committee' : state.phase === 'floor' ? 'floor' : null;
-  const waiting = (state.amendments ?? []).filter((a) => a.status === 'pending' && a.scope === votingPhase);
+  // The House is continuous: any bill can get the vote its stage calls for, once the House is open.
+  const inSession = state.phase === 'session';
+  const waiting = inSession ? (state.amendments ?? []).filter((a) => a.status === 'pending') : [];
   const waitingHtml = waiting.length ? `<h3 style="margin-top:4px">Amendments waiting</h3>
     ${waiting.map((a) => {
       const b = state.bills.find((x) => x.id === a.billId);
@@ -368,12 +369,10 @@ function renderVotePanel() {
       </div>`;
     }).join('')}<hr style="border:none;border-top:1px solid var(--line);margin:12px 0">` : '';
   const kindsFor = (b) => {
-    if (votingPhase === 'committee') return b.stage === 'committee' ? ['committee', 'amendment'] : [];
-    if (votingPhase === 'floor') {
-      if (b.stage === 'floor') return b.recommit?.status === 'pending' ? ['recommit', 'amendment'] : ['floor', 'amendment'];
-      return b.stage === 'vetoed' ? ['override'] : [];
-    }
-    return [];
+    if (!inSession) return [];
+    if (b.stage === 'committee') return ['committee', 'amendment'];
+    if (b.stage === 'floor') return b.recommit?.status === 'pending' ? ['recommit', 'amendment'] : ['floor', 'amendment'];
+    return b.stage === 'vetoed' ? ['override'] : [];
   };
   const unscored = state.bills.filter((b) => b.position === null && b.stage === 'committee');
   const sched = pub.floorSchedule ?? [];
@@ -381,7 +380,7 @@ function renderVotePanel() {
   const KIND_LABEL = { recommit: 'motion to recommit', floor: 'passage', committee: 'committee vote' };
   const options = state.bills.filter((b) => kindsFor(b).length && b.position !== null).sort((a, b) => rank(a) - rank(b)).flatMap((b) => kindsFor(b).map((k) => `<option value="${b.id}|${k}">${esc(b.num)} ${esc(b.title)} · ${KIND_LABEL[k] ?? k}</option>`));
   panel.innerHTML = `${waitingHtml}<h2>Open a vote</h2>
-    ${options.length ? `<p class="muted">Pick "amendment" to offer one yourself on a student's behalf.</p>` : ''}${votingPhase === 'committee' && unscored.length ? `<p class="muted">${unscored.length} bill${unscored.length > 1 ? 's need' : ' needs'} a score before a vote (see Bills).</p>` : ''}
+    ${options.length ? `<p class="muted">Pick "amendment" to offer one yourself on a student's behalf.</p>` : ''}${inSession && unscored.length ? `<p class="muted">${unscored.length} bill${unscored.length > 1 ? 's need' : ' needs'} a score before a vote (see Bills).</p>` : ''}
     ${options.length ? `<form id="vote-form">
       <label for="vf-pick">Bill and vote</label><select id="vf-pick">${options.join('')}</select>
       <div id="amend-fields" class="hidden">
@@ -520,7 +519,7 @@ $('login-form').addEventListener('submit', async (e) => {
   } catch (err) { toast(err.message, true); }
 });
 $('signout').onclick = () => { sessionStorage.removeItem('cs-key'); location.reload(); };
-$('advance').onclick = () => admin({ type: 'advance' }, 'Phase advanced');
+$('advance').onclick = () => admin({ type: 'advance' }, state?.phase === 'setup' ? 'The House is open' : 'Week ended');
 $('adopt').onclick = () => {
   const label = $('reform').selectedOptions[0]?.textContent;
   if (confirm(`Adopt "${label}"? This changes how members vote from now on.`)) admin({ type: 'reform', reformId: $('reform').value }, 'Reform adopted');
@@ -553,17 +552,17 @@ $('fund-set').onclick = () => admin({ type: 'funding-deadline', cycle: +$('fund-
 $('fund-clear').onclick = () => admin({ type: 'funding-deadline', cycle: null }, 'Deadline cleared');
 $('lcr-file').onclick = () => {
   const n = +$('lcr-cycles').value;
-  if (confirm(`File a ${n}-cycle continuing resolution from the Appropriations chair?`))
-    admin({ type: 'introduce', bill: { title: `Continuing Appropriations Act (${n} cycle${n > 1 ? 's' : ''})`, committee: 'appropriations', kind: 'cr', crCycles: n, description: `Keeps the government funded at current levels for ${n} cycle${n > 1 ? 's' : ''}. Offered by the Appropriations chair at the request of leadership.` } }, 'CR filed');
+  if (confirm(`File a ${n}-week continuing resolution from the Appropriations chair?`))
+    admin({ type: 'introduce', bill: { title: `Continuing Appropriations Act (${n} week${n > 1 ? 's' : ''})`, committee: 'appropriations', kind: 'cr', crCycles: n, description: `Keeps the government funded at current levels for ${n} week${n > 1 ? 's' : ''}. Offered by the Appropriations chair at the request of leadership.` } }, 'CR filed');
 };
 $('midterm').onclick = () => {
   const ename = nextElectionType() === 'general' ? 'general election' : 'midterm';
   const final = electionsHeld() === 1;
   if (confirm(final ? `Hold the ${ename} now? This ends the game: defeated students lose their seats for good.` : `Hold the ${ename} now? Seats will change hands. Defeated students come back as freshmen in new districts and lose their posts; then you reorganize the House.`)) admin({ type: 'midterm', swingToMajority: +$('swing').value }, `${ename[0].toUpperCase() + ename.slice(1)} held`);
 };
-$('export').onclick = () => download('export', `congress-sim-roll-calls-cycle${state.cycle}.csv`);
-$('scores-csv').onclick = () => download('scores', `congress-sim-scores-cycle${state.cycle}.csv`);
-$('backup').onclick = () => download('backup', `congress-sim-backup-cycle${state.cycle}.json`);
+$('export').onclick = () => download('export', `congress-sim-roll-calls-week${state.cycle}.csv`);
+$('scores-csv').onclick = () => download('scores', `congress-sim-scores-week${state.cycle}.csv`);
+$('backup').onclick = () => download('backup', `congress-sim-backup-week${state.cycle}.json`);
 $('restore').onchange = async (e) => {
   const file = e.target.files[0];
   if (!file || !confirm(`Replace the current game with ${file.name}?`)) return;

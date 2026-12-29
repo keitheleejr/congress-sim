@@ -39,7 +39,7 @@
           <div><label for="generic-ballot">Generic ballot: majority lead</label><input id="generic-ballot" type="number" min="-20" max="20" value="0"></div>
           <div><label for="pres-party">President's party</label><select id="pres-party"><option value="R">Republican</option><option value="D">Democrat</option></select></div>
           <div><label for="pres-approval">President's approval (%)</label><input id="pres-approval" type="number" min="20" max="80" value="45"></div>
-          <div><label for="election-type">First election</label><select id="election-type"><option value="midterm">Midterm</option><option value="general">General</option></select></div>
+          <input type="hidden" id="election-type" value="midterm">
           <div><label for="sen-party">Senate majority</label><select id="sen-party"><option value="R">Republicans</option><option value="D">Democrats</option></select></div>
           <div><label for="sen-size">Senate majority seats (of 100)</label><input id="sen-size" type="number" min="50" max="80" value="53"></div>
           <div><label for="filibuster">Filibuster</label><select id="filibuster"><option value="on">On (60 votes)</option><option value="off">Off (simple majority)</option></select></div>
@@ -78,11 +78,11 @@
       <section class="card" id="funding-panel">
         <h2>Government funding</h2>
         <p id="funding-status" style="margin:6px 0 0"></p>
-        <label for="fund-cycle">Funding runs out after the floor session of cycle</label>
+        <label for="fund-cycle">Funding runs out at the end of week</label>
         <div class="row" style="flex-wrap:nowrap"><input id="fund-cycle" type="number" min="1" style="width:100px"><button class="btn" id="fund-set" type="button">Set deadline</button><button class="btn" id="fund-clear" type="button">Clear</button></div>
         <h3 style="margin-top:14px">File a leadership CR</h3>
         <p class="muted">Files a continuing resolution from the Appropriations chair (a bot), at the status quo. Use it when the clock is running and no student has filed one.</p>
-        <div class="row" style="flex-wrap:nowrap"><select id="lcr-cycles" style="width:130px" aria-label="CR length"><option value="1">1 cycle</option><option value="2">2 cycles</option><option value="3">3 cycles</option></select><button class="btn" id="lcr-file" type="button">File CR</button></div>
+        <div class="row" style="flex-wrap:nowrap"><select id="lcr-cycles" style="width:130px" aria-label="CR length"><option value="1">1 week</option><option value="2">2 weeks</option><option value="3">3 weeks</option></select><button class="btn" id="lcr-file" type="button">File CR</button></div>
         <div id="funding-log" class="muted" style="margin-top:10px"></div>
       </section>
 
@@ -137,7 +137,7 @@
         <div id="speech-recent" class="muted" style="margin-top:8px"></div>
       </section>
       <section class="card">
-        <div class="between"><h2>Bills</h2><span class="muted">Score each new bill before markup</span></div>
+        <div class="between"><h2>Bills</h2><span class="muted">Score each new bill before its committee votes</span></div>
         <div class="scroll"><table id="bills"></table></div>
         <details id="bot-bill" style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">File a bill for a bot</summary>
           <form id="bot-form">
@@ -145,7 +145,7 @@
               <div><label for="bb-sponsor">Sponsor</label><select id="bb-sponsor"></select></div>
               <div><label for="bb-kind">Type</label><select id="bb-kind"><option value="regular">Regular bill</option><option value="cr">Continuing resolution</option><option value="appropriations">Full-year appropriations</option></select></div>
               <div><label for="bb-committee">Committee</label><select id="bb-committee"></select></div>
-              <div id="bb-cr-wrap" class="hidden"><label for="bb-cr">CR length</label><select id="bb-cr"><option value="1">1 cycle</option><option value="2">2 cycles</option><option value="3">3 cycles</option></select></div>
+              <div id="bb-cr-wrap" class="hidden"><label for="bb-cr">CR length</label><select id="bb-cr"><option value="1">1 week</option><option value="2">2 weeks</option><option value="3">3 weeks</option></select></div>
             </div>
             <label for="bb-title">Title</label><input id="bb-title" type="text" maxlength="80" required>
             <label for="bb-desc">What it does</label><textarea id="bb-desc" style="min-height:90px"></textarea>

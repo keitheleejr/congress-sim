@@ -91,3 +91,5 @@ export function ballotLabel(majorityLead, majorityParty) {
   const leader = majorityLead > 0 ? majorityParty : majorityParty === 'R' ? 'D' : 'R';
   return `${leader} +${Math.abs(majorityLead)}`;
 }
+
+export const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;

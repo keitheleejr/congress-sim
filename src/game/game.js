@@ -14,15 +14,15 @@ export class GameError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
 
-export const PHASES = ['introduction', 'committee', 'rules', 'floor', 'outcomes'];
+// The House has two states: organizing (students set their goals; the instructor hands out
+// posts and committee seats) and in session, when anything can happen at any time: bills,
+// markup votes, rules, floor votes. Time moves in weeks; the instructor ends each week.
+export const PHASES = ['setup', 'session'];
 export const PHASE_LABELS = {
-  setup: 'Setup',
-  introduction: 'Session 1: introduction',
-  committee: 'Session 1: committee markup',
-  rules: 'Session 2: rules and whipping',
-  floor: 'Session 3: floor',
-  outcomes: 'Session 4: outcomes',
+  setup: 'Organizing the House',
+  session: 'In session',
 };
+export const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 export const BILLS_PER_MEMBER_PER_CYCLE = 2;
 
 const clone = (x) => structuredClone(x);
@@ -57,7 +57,7 @@ export function newGame({ seed = 2027, roster = [], settings = {}, districts, no
   if (settings.presidentParty) s0.presidentIdeal = settings.presidentParty === 'D' ? -0.3 : 0.3;
   s0.presidentApproval = clamp(Math.round(Number(settings.presidentApproval ?? 45)), 20, 80);
   s0.genericBallot = clamp(Math.round(Number(settings.genericBallot ?? 0)), -20, 20);
-  s0.electionType = settings.electionType === 'general' ? 'general' : 'midterm';
+  s0.electionType = settings.electionType === 'general' ? 'general' : 'midterm'; // the House is elected with the President, so the first election is a midterm
   const senateMaj = ['R', 'D'].includes(settings.senateMajorityParty) ? settings.senateMajorityParty : s0.majorityParty;
   const senateSeats = Math.floor(Number(settings.senateMajoritySeats ?? 53));
   if (!(senateSeats >= 50 && senateSeats <= 80)) throw new GameError('Senate majority must be between 50 and 80 seats');
@@ -219,38 +219,50 @@ export function setWeights(state0, seatId, weights) {
   const w = { reelection: +weights.reelection, policy: +weights.policy, influence: +weights.influence };
   if (Object.values(w).some((v) => !Number.isInteger(v) || v < 2)) throw new GameError('Each weight must be a whole number, at least 2');
   if (w.reelection + w.policy + w.influence !== 10) throw new GameError('Weights must add up to 10');
-  if (state.cycle > 1 || !['setup', 'introduction'].includes(state.phase)) throw new GameError('Weights are locked after the first session');
+  if (state.phase !== 'setup') throw new GameError('Goals lock when the House opens');
   state.students[seat.studentId].weights = w;
   return state;
 }
 
 // ---------- Phases ----------
 
+// Setup -> session opens the House (week 1). In session, this ends the week: capital comes
+// in, funding deadlines bite, and each student gets a summary of the week.
 export function advancePhase(state0, now = 0) {
   const state = clone(state0);
   if (state.votes.some((v) => v.status === 'open')) throw new GameError('Close the open vote first');
-  checkFunding(state, state.phase, now);
   if (state.phase === 'setup') {
-    state.phase = 'introduction';
+    state.phase = 'session';
     snapshotCycle(state);
-  } else if (state.phase === 'outcomes') {
-    endCycle(state);
-    state.cycle += 1;
-    state.phase = 'introduction';
-    snapshotCycle(state);
-  } else {
-    state.phase = PHASES[PHASES.indexOf(state.phase) + 1];
+    log(state, now, `The ${ordinal(state.congress ?? 1)} Congress opens (week ${state.cycle})`);
+    return state;
   }
-  log(state, now, `Phase: ${PHASE_LABELS[state.phase]} (cycle ${state.cycle})`);
+  checkFunding(state, 'floor', now);
+  state.lastWeek = {
+    cycle: state.cycle,
+    summaries: Object.fromEntries(state.seats.filter((s) => s.studentId).map((s) => [s.id, cycleSummary(state, s.id)])),
+  };
+  endCycle(state);
+  state.cycle += 1;
+  snapshotCycle(state);
+  log(state, now, `Week ${state.cycle} begins`);
   return state;
 }
+export const endWeek = advancePhase;
 
 function endCycle(state) {
   for (const s of state.seats) state.capital[s.id] += capitalFor(s.role);
   const passed = state.bills.filter((b) => b.cycle === state.cycle && b.stage === 'law').length;
   state.history.push({ cycle: state.cycle, centralization: state.centralization, billsPassed: passed, publicApproval: state.publicApproval });
-  // Bills that did not finish this cycle die, as at the end of a session.
-  for (const b of state.bills) if (b.cycle === state.cycle && !['law', 'vetoed', 'vetoed-final', 'failed', 'tabled', 'withdrawn'].includes(b.stage)) b.stage = 'died';
+}
+
+// At the end of a Congress, every bill that has not finished dies.
+function endCongress(state) {
+  for (const b of state.bills) if (!['law', 'vetoed-final', 'failed', 'tabled', 'withdrawn', 'died'].includes(b.stage)) {
+    b.stage = 'died';
+    b.history.push({ cycle: state.cycle, text: `Died at the end of the ${ordinal(state.congress ?? 1)} Congress` });
+  }
+  state.floorOrder = [];
 }
 
 // ---------- Bills ----------
@@ -270,13 +282,13 @@ const toPosition = (x) => {
 // position is accepted here only from trusted callers (tests, instructor tools).
 export function introduceBill(state0, seatId, { title, committee, description = '', position = null, projects = [], kind = 'regular', crCycles = 1, force = false }, now = 0) {
   const state = clone(state0);
-  if (!force && state.phase !== 'introduction') throw new GameError('Bills can be introduced only in Session 1');
+
   const seat = seatOf(state, seatId);
   if (!BILL_COMMITTEES.includes(committee)) throw new GameError('Pick a committee (Rules does not take bills)');
   if (!BILL_KINDS[kind]) throw new GameError('Unknown kind of bill');
   if (kind !== 'regular') committee = 'appropriations'; // funding bills always go to Appropriations
   const mine = state.bills.filter((b) => b.sponsor === seatId && b.cycle === state.cycle && b.stage !== 'withdrawn').length;
-  if (!force && mine >= BILLS_PER_MEMBER_PER_CYCLE) throw new GameError(`Limit is ${BILLS_PER_MEMBER_PER_CYCLE} bills per cycle`);
+  if (!force && mine >= BILLS_PER_MEMBER_PER_CYCLE) throw new GameError(`Limit is ${BILLS_PER_MEMBER_PER_CYCLE} bills per week`);
   const t = String(title ?? '').trim().slice(0, 80);
   if (!t) throw new GameError('Give the bill a title');
   const desc = String(description ?? '').trim().slice(0, 5000);
@@ -311,7 +323,8 @@ export function introduceBill(state0, seatId, { title, committee, description = 
 function sponsorEditable(state, seatId, billId) {
   const bill = billOf(state, billId);
   if (bill.sponsor !== seatId) throw new GameError('Only the sponsor can change this bill', 403);
-  if (state.phase !== 'introduction' || bill.stage !== 'committee') throw new GameError('Bills can be changed only in Session 1, before markup. After that, use an amendment.');
+  const marked = state.votes.some((v) => v.billId === billId) || (state.amendments ?? []).some((a) => a.billId === billId);
+  if (bill.stage !== 'committee' || marked) throw new GameError('Bills can be changed only before markup starts (no votes or amendments yet). After that, use an amendment.');
   return bill;
 }
 
@@ -721,6 +734,7 @@ const seatDescribe = (state, seat) => (seat.studentId ? state.students[seat.stud
 
 export function openVote(state0, { billId, kind, amendment, amendmentId, position }, now = 0) {
   const state = clone(state0);
+  if (state.phase !== 'session') throw new GameError('Open the House before holding votes');
   if (state.votes.some((v) => v.status === 'open')) throw new GameError('Another vote is open');
   if (amendmentId) {
     const am = (state.amendments ?? []).find((x) => x.id === amendmentId);
@@ -997,7 +1011,7 @@ function fundGovernment(state, bill) {
   f.status = 'funded';
   if (bill.kind === 'cr') {
     f.deadlineCycle = state.cycle + bill.crCycles;
-    f.log.push({ cycle: state.cycle, text: `${bill.num} (CR) funds the government through cycle ${f.deadlineCycle}` });
+    f.log.push({ cycle: state.cycle, text: `${bill.num} (CR) funds the government through week ${f.deadlineCycle}` });
   } else {
     f.deadlineCycle = null;
     f.log.push({ cycle: state.cycle, text: `${bill.num} funds the government for the full year` });
@@ -1010,11 +1024,11 @@ function fundGovernment(state, bill) {
 export function setFundingDeadline(state0, cycle, now = 0) {
   const state = clone(state0);
   const c = cycle === null || cycle === '' ? null : Math.floor(Number(cycle));
-  if (c !== null && (Number.isNaN(c) || c < state.cycle)) throw new GameError('Pick this cycle or a later one');
+  if (c !== null && (Number.isNaN(c) || c < state.cycle)) throw new GameError('Pick this week or a later one');
   state.funding ??= { status: 'funded', deadlineCycle: null, shutdownSessions: 0, log: [] };
   state.funding.deadlineCycle = c;
-  state.funding.log.push({ cycle: state.cycle, text: c === null ? 'Funding deadline cleared' : `Funding runs out after the cycle ${c} floor session` });
-  log(state, now, c === null ? 'Funding deadline cleared' : `Funding deadline set: end of cycle ${c} floor session`);
+  state.funding.log.push({ cycle: state.cycle, text: c === null ? 'Funding deadline cleared' : `Funding runs out at the end of week ${c}` });
+  log(state, now, c === null ? 'Funding deadline cleared' : `Funding deadline set: end of week ${c}`);
   return state;
 }
 
@@ -1165,7 +1179,7 @@ export function releaseEvent(state0, card, now = 0) {
   if (card.statusQuo && COMMITTEES[card.statusQuo.committee]) {
     const cur = state.settings.statusQuo?.[card.statusQuo.committee] ?? 0;
     state.settings.statusQuo = { ...(state.settings.statusQuo ?? {}), [card.statusQuo.committee]: clamp(Math.round((cur + card.statusQuo.shift) * 100) / 100, -1, 1) };
-    for (const b of state.bills) if (b.committee === card.statusQuo.committee && b.cycle === state.cycle && ['committee', 'reported', 'floor'].includes(b.stage)) b.statusQuo = state.settings.statusQuo[card.statusQuo.committee];
+    for (const b of state.bills) if (b.committee === card.statusQuo.committee && ['committee', 'reported', 'floor'].includes(b.stage)) b.statusQuo = state.settings.statusQuo[card.statusQuo.committee];
   }
   if (card.pressure?.amount) {
     state.pressures ??= [];
@@ -1287,6 +1301,7 @@ export function holdElection(state0, { swingToMajority = -2 } = {}, now = 0) {
     record.newDistrict = seat.districtName;
     moves.push(`${st.name} lost in ${b.districtName} and comes back as the freshman member for ${seat.districtName}`);
   }
+  if (!final) endCongress(state);
   const changes = organizeHouse(state, oldMajority);
   const entry = { n: held + 1, type, cycle: state.cycle, results, counts, swingToMajority, flipped: oldMajority !== state.majorityParty, changes: [...moves, ...changes], final };
   (state.elections ??= []).push(entry);
@@ -1296,7 +1311,7 @@ export function holdElection(state0, { swingToMajority = -2 } = {}, now = 0) {
   const title = name[0].toUpperCase() + name.slice(1);
   log(state, now, `${title} held: R ${counts.R ?? 0}, D ${counts.D ?? 0}${oldMajority !== state.majorityParty ? ` — majority flips to ${state.majorityParty}` : ''}`);
   for (const c of entry.changes) log(state, now, c);
-  if (!final) log(state, now, `Congress ${state.congress} convenes`);
+  if (!final) log(state, now, `The ${ordinal(state.congress)} Congress convenes`);
   return state;
 }
 export const holdMidterm = holdElection; // older name
@@ -1423,7 +1438,7 @@ export function viewFor(state, seatId) {
   return {
     cycle: state.cycle,
     phase: state.phase,
-    phaseLabel: PHASE_LABELS[state.phase],
+    phaseLabel: PHASE_LABELS[state.phase] ?? state.phase,
     rules: state.rules,
     adoptedReforms: state.adoptedReforms.map((id) => ({ id, label: REFORMS[id].label })),
     centralization: state.centralization,
@@ -1459,7 +1474,7 @@ export function viewFor(state, seatId) {
       elections: myStudent?.elections ?? [],
       whipBills: whipBillsFor(state, me.id),
       favors: Object.fromEntries(Object.entries(state.favors).map(([b, f]) => [b, f])),
-      outcomes: state.phase === 'outcomes' ? cycleSummary(state, me.id) : null,
+      outcomes: state.lastWeek?.summaries?.[me.id] ?? null,
     } : null,
   };
 }

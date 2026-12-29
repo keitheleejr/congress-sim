@@ -20,25 +20,23 @@ const newGame = (opts) => seatCommittees(baseNewGame(opts));
 const seatByRole = (g, role) => (g.seats.find((s) => s.role === role && s.studentId) ?? g.seats.find((s) => s.role === role)).id;
 const studentOn = (g, committee, party) => g.seats.find((s) => s.studentId && s.committees.includes(committee) && (!party || s.party === party)).id;
 
+// One bill from introduction to the President's desk, all in one week of session.
 function playCycle(g, { position = 0.1, studentVote = 'yes' } = {}) {
-  g = advancePhase(g); // setup -> introduction (or outcomes -> next cycle)
+  if (g.phase === 'setup') g = advancePhase(g); // open the House
   const sponsor = seatByRole(g, 'chair-agriculture');
   g = introduceBill(g, sponsor, { title: 'Farm Workforce Act', committee: 'agriculture', position });
   const bill = g.bills.at(-1);
   g = setCue(g, sponsor, bill.id, 1);
   g = setCue(g, seatByRole(g, 'speaker'), bill.id, 1);
-  g = advancePhase(g); // committee
   g = openVote(g, { billId: bill.id, kind: 'committee' });
   const cv = g.votes.at(-1);
   const committeeBallots = Object.fromEntries(cv.members.filter((id) => g.seats.find((s) => s.id === id).controller === 'student').map((id) => [id, 'yes']));
   g = closeVote(g, cv.id, committeeBallots);
-  g = advancePhase(g); // rules: under starting rules the bill already has the default open rule
-  g = advancePhase(g); // floor
+  if (g.bills.find((b) => b.id === bill.id).stage !== 'floor') return { g, billId: bill.id };
   g = openVote(g, { billId: bill.id, kind: 'floor' });
   const fv = g.votes.at(-1);
   const ballots = Object.fromEntries(g.seats.filter((s) => s.controller === 'student').map((s) => [s.id, studentVote]));
   g = closeVote(g, fv.id, ballots);
-  g = advancePhase(g); // outcomes
   return { g, billId: bill.id };
 }
 
@@ -97,7 +95,7 @@ test('one full cycle: centrist bill becomes law and the sponsor scores', () => {
   const bill = g.bills.find((b) => b.id === billId);
   assert.equal(bill.stage, 'law', bill.history.map((h) => h.text).join(' | '));
   assert.ok(g.scores[bill.sponsor].policy >= 20);
-  assert.equal(g.phase, 'outcomes');
+  assert.equal(g.phase, 'session');
 });
 
 test('a far-left bill does not become law under a Republican Senate and President', () => {
@@ -265,8 +263,8 @@ test('sponsor can revise or withdraw a bill only before markup', async () => {
   assert.equal(g.bills[1].stage, 'withdrawn');
   g = introduceBill(g, id, { title: 'C', committee: 'agriculture', position: 0 });
   assert.equal(g.bills.length, 3);
-  // Locked once markup starts.
-  g = advancePhase(g);
+  // Locked once markup starts (a vote or an amendment on it).
+  g = openVote(g, { billId: 'HR1', kind: 'committee' });
   assert.throws(() => editBill(g, id, 'HR1', { position: 0 }), /before markup/);
   assert.throws(() => withdrawBill(g, id, 'HR1'), /before markup/);
 });
@@ -477,13 +475,12 @@ test('funding deadline, shutdown penalty, and a CR that ends it', async () => {
   const cr = g.bills[0];
   assert.equal(cr.committee, 'appropriations', 'funding bills go to Appropriations');
   assert.equal(cr.position, 0, 'a CR sits at the status quo');
-  // Let the deadline pass without acting: committee, rules, floor, then leaving the floor.
-  g = advancePhase(advancePhase(advancePhase(g))); // committee, rules, floor
+  // Let the deadline pass without acting: end week 1 and the government shuts down.
   const approvalBefore = g.seats.map((s) => s.approval);
   const pubBefore = g.publicApproval;
-  g = advancePhase(g); // leaving floor -> outcomes: shutdown begins
+  g = advancePhase(g); // end of week 1: shutdown begins
   assert.equal(g.funding.status, 'shutdown');
-  g = advancePhase(g); // outcomes -> next cycle: first shutdown session charged
+  g = advancePhase(g); // end of week 2: first shutdown week charged
   assert.equal(g.funding.shutdownSessions, 1);
   assert.ok(g.publicApproval < pubBefore);
   const maj = g.seats.find((s) => s.party === g.majorityParty);
@@ -493,7 +490,6 @@ test('funding deadline, shutdown penalty, and a CR that ends it', async () => {
   g = introduceBill(g, sponsor, { title: 'Stopgap 2', committee: 'appropriations', description: 'Reopens the government.', kind: 'cr', crCycles: 2 });
   const id = g.bills.at(-1).id;
   g.bills.at(-1).stage = 'floor'; g.bills.at(-1).rule = 'open';
-  g = advancePhase(advancePhase(advancePhase(g))); // to floor
   g = openVote(g, { billId: id, kind: 'floor' });
   const ballots = Object.fromEntries(g.seats.filter((s) => s.controller === 'student').map((s) => [s.id, 'yes']));
   g = closeVote(g, g.votes.at(-1).id, ballots);
@@ -598,10 +594,12 @@ test('outcomes summary itemizes approval, capital and score for the cycle', asyn
   assert.equal(sum.approval.start + net, sum.approval.now, 'ledger explains the change');
   assert.ok(sum.myVotes.length >= 1);
   assert.ok(Array.isArray(sum.laws));
-  // The view carries it only during outcomes.
-  assert.ok(viewFor(g, st.seatId).me.outcomes);
-  g = advancePhase(g);
+  // Students see it once the instructor ends the week.
   assert.equal(viewFor(g, st.seatId).me.outcomes, null);
+  g = advancePhase(g);
+  assert.equal(viewFor(g, st.seatId).me.outcomes.cycle, 1);
+  assert.equal(g.cycle, 2);
+  assert.ok(g.bills.find((b) => b.id === billId).stage !== 'died', 'bills carry over from week to week');
 });
 
 test('weekly mood cards move the mood, nudge approval, and suggest a midterm swing', async () => {
@@ -731,4 +729,27 @@ test('floor powers: Speaker recognizes, Majority Leader schedules, Minority Lead
   assert.ok(['adopted', 'rejected'].includes(b1.recommit.status));
   assert.equal(b1.stage, b1.recommit.status === 'adopted' ? 'committee' : 'floor');
   if (b1.stage === 'floor') g = openVote(g, { billId: 'HR1', kind: 'floor' });
+});
+
+test('the House is continuous: open it, then any stage any time; bills die only when the Congress ends', async () => {
+  const { holdElection } = await import('../src/game/game.js');
+  let g = newGame({ roster });
+  assert.equal(g.phase, 'setup');
+  const st = g.seats.find((s) => s.studentId);
+  g = setWeights(g, st.id, { reelection: 4, policy: 3, influence: 3 });
+  g = introduceBill(g, seatByRole(g, 'chair-agriculture'), { title: 'Early bird', committee: 'agriculture', position: 0.1 });
+  assert.throws(() => openVote(g, { billId: 'HR1', kind: 'committee' }), /Open the House/);
+  g = advancePhase(g);
+  assert.equal(g.phase, 'session');
+  assert.throws(() => setWeights(g, st.id, { reelection: 4, policy: 3, influence: 3 }), /lock/);
+  // Markup and floor in the same week, no stage changes needed.
+  g = openVote(g, { billId: 'HR1', kind: 'committee' });
+  g = closeVote(g, g.votes.at(-1).id, {});
+  g = advancePhase(advancePhase(g));
+  assert.equal(g.cycle, 3);
+  const before = g.bills[0].stage;
+  assert.notEqual(before, 'died');
+  g = holdElection(g, { swingToMajority: 0 });
+  if (!['law', 'tabled', 'failed', 'vetoed-final'].includes(before)) assert.equal(g.bills[0].stage, 'died', 'unfinished bills die with the Congress');
+  assert.equal(g.congress, 2);
 });

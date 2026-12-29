@@ -1,4 +1,4 @@
-import { api, esc, hemicycle, fmtPos, ballotLabel } from './shared.js';
+import { api, esc, hemicycle, fmtPos, ballotLabel, ordinal } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
 const BLUE = '#5B8BD6', RED = '#E0605A', NV = '#3A4856', PANEL = '#FFFFFF';
@@ -14,7 +14,7 @@ async function refresh() {
   const shown = open ?? last;
   const bill = shown ? v.bills.find((b) => b.id === shown.billId) : null;
 
-  $('eyebrow').textContent = `Cycle ${v.cycle} · ${v.phaseLabel}`;
+  $('eyebrow').textContent = v.phase === 'setup' ? `${ordinal(v.congress ?? 1)} Congress · ${v.phaseLabel}` : `${ordinal(v.congress ?? 1)} Congress · Week ${v.cycle}`;
   $('title').textContent = bill ? `${bill.num} ${bill.title}` : 'The House';
 
   const verdict = $('verdict');
