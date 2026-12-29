@@ -781,7 +781,37 @@ function bypassControls(bill, mySeat) {
 }
 
 let billFilter = 'mine'; // 'mine' = my committees' bills plus everything on the floor
+// District projects (earmarks) on a bill: the list everyone sees, a request form for any
+// member while the bill is in committee, and approve/decline/add for the chair writing it.
+function projectControls(bill, mySeat) {
+  const ps = (view.projects ?? []).filter((p) => p.billId === bill.id);
+  const approved = ps.filter((p) => p.status === 'approved');
+  const requested = ps.filter((p) => p.status === 'requested');
+  const who = (id) => { const s = view.seats.find((x) => x.id === id); return s ? `${s.districtName} (${s.studentName ?? `simulated ${s.party}`})` : id; };
+  const chairRole = `chair-${bill.kind && bill.kind !== 'regular' ? 'appropriations' : bill.committee}`;
+  const isChair = mySeat?.role === chairRole;
+  const open = view.rules.earmarks && bill.stage === 'committee';
+  const mineAsked = ps.some((p) => p.seatId === mySeat?.id && ['requested', 'approved'].includes(p.status));
+  let html = approved.length ? `<div style="margin-top:6px;font-size:13px"><b>District projects:</b>${approved.map((p) => `<div>${esc(who(p.seatId))}: ${esc(p.text)}${isChair && open ? ` <button class="btn-link" type="button" data-proj-no="${p.id}">remove</button>` : ''}</div>`).join('')}</div>` : '';
+  if (isChair && requested.length) html += `<div style="margin-top:6px;font-size:13px"><b>Requests waiting on you:</b>${requested.map((p) => `<div class="row" style="gap:6px;margin-top:3px">${esc(who(p.seatId))}: ${esc(p.text)} <button class="btn small primary" type="button" data-proj-yes="${p.id}" style="min-height:26px;padding:0 8px">Approve</button><button class="btn small" type="button" data-proj-no="${p.id}" style="min-height:26px;padding:0 8px">Decline</button></div>`).join('')}</div>`;
+  else if (requested.length) html += `<div class="muted" style="margin-top:4px;font-size:13px">${requested.length} project request${requested.length > 1 ? 's' : ''} waiting on the chair${requested.some((p) => p.seatId === mySeat?.id) ? ' (including yours)' : ''}.</div>`;
+  if (open && mySeat && !mineAsked && !isChair) html += `<details style="margin-top:6px"><summary class="muted" style="cursor:pointer">Request a project for my district</summary>
+    <div class="row" style="margin-top:6px"><input type="text" maxlength="100" id="pr-${bill.id}" placeholder="e.g. Replace the Route 9 bridge" style="flex:1;min-width:180px;min-height:34px"><button class="btn small" type="button" data-proj-req="${bill.id}">Request</button></div></details>`;
+  if (open && isChair && approved.length < 5) html += `<details style="margin-top:6px"><summary class="muted" style="cursor:pointer">Add a project for a member's district</summary>
+    <div class="row" style="margin-top:6px"><select id="pa-seat-${bill.id}" aria-label="District" style="width:auto;max-width:220px;min-height:34px">${[...view.seats].sort((a, b) => (Number(a.districtName.replace(/\D/g, '')) || 0) - (Number(b.districtName.replace(/\D/g, '')) || 0)).filter((x) => !approved.some((p) => p.seatId === x.id)).map((x) => `<option value="${x.id}">${esc(x.districtName)} · ${x.party}${x.studentName ? ` · ${esc(x.studentName)}` : ''}</option>`).join('')}</select>
+    <input type="text" maxlength="100" id="pa-text-${bill.id}" placeholder="What the project is" style="flex:1;min-width:160px;min-height:34px"><button class="btn small" type="button" data-proj-add="${bill.id}">Add</button></div></details>`;
+  return html;
+}
+
+function wireProjects(root) {
+  root.querySelectorAll('[data-proj-req]').forEach((b) => (b.onclick = () => act({ type: 'request-project', billId: b.dataset.projReq, text: $(`pr-${b.dataset.projReq}`).value }, 'Project requested')));
+  root.querySelectorAll('[data-proj-yes]').forEach((b) => (b.onclick = () => act({ type: 'decide-project', projectId: b.dataset.projYes, approve: true }, 'Project approved')));
+  root.querySelectorAll('[data-proj-no]').forEach((b) => (b.onclick = () => act({ type: 'decide-project', projectId: b.dataset.projNo, approve: false }, 'Project removed')));
+  root.querySelectorAll('[data-proj-add]').forEach((b) => (b.onclick = () => act({ type: 'add-project', billId: b.dataset.projAdd, seatId: $(`pa-seat-${b.dataset.projAdd}`).value, text: $(`pa-text-${b.dataset.projAdd}`).value }, 'Project added')));
+}
+
 function renderBills(mySeat) {
+  if (inUse($('bills'))) return;
   const sel = $('bill-filter');
   const filter = billFilter;
   sel.value = filter;
@@ -795,12 +825,13 @@ function renderBills(mySeat) {
   const cueKind = view.rules.cueSource === 'leader' ? 'leader' : 'chair';
   $('bills').innerHTML = `<thead><tr><th>Bill</th><th>Committee</th><th>Stage</th><th>Position</th><th>${cueKind === 'leader' ? 'Party leaders' : 'Chair / ranking member'}</th></tr></thead><tbody>
     ${bills.map((b) => `<tr>
-      <td><div style="font-weight:600">${esc(b.num)} ${esc(b.title)}${b.kind === 'cr' ? ` <span class="pill">CR · ${b.crCycles} cycle${b.crCycles > 1 ? 's' : ''}</span>` : b.kind === 'appropriations' ? ' <span class="pill">Full-year funding</span>' : ''}</div><div class="muted">Sponsor: ${esc(seatName(b.sponsor))} · cycle ${b.cycle}</div>${b.description ? `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">What it does</summary><p style="margin:6px 0 0;white-space:pre-line;font-size:14px">${esc(b.description)}</p></details>` : ''}${sponsorControls(b, mySeat)}${cueControls(b, mySeat)}${ruleControls(b, mySeat)}${bypassControls(b, mySeat)}</td>
+      <td><div style="font-weight:600">${esc(b.num)} ${esc(b.title)}${b.kind === 'cr' ? ` <span class="pill">CR · ${b.crCycles} cycle${b.crCycles > 1 ? 's' : ''}</span>` : b.kind === 'appropriations' ? ' <span class="pill">Full-year funding</span>' : ''}</div><div class="muted">Sponsor: ${esc(seatName(b.sponsor))} · week ${b.cycle}</div>${b.description ? `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">What it does</summary><p style="margin:6px 0 0;white-space:pre-line;font-size:14px">${esc(b.description)}</p></details>` : ''}${projectControls(b, mySeat)}${sponsorControls(b, mySeat)}${cueControls(b, mySeat)}${ruleControls(b, mySeat)}${bypassControls(b, mySeat)}</td>
       <td>${COMMITTEE_LABELS[b.committee]}${onMine(b) ? '<div><span class="pill committee" style="font-size:11px">Your committee</span></div>' : ''}</td>
       <td><span class="pill ${b.stage}">${STAGE_LABELS[b.stage] ?? b.stage}</span>${b.rule ? `<div class="muted">${b.rule} rule</div>` : ''}${(() => { const n = (view.amendments ?? []).filter((a) => a.billId === b.id && a.status === 'pending').length; return n ? `<div class="muted">${n} amendment${n > 1 ? 's' : ''} waiting</div>` : ''; })()}</td>
       <td style="font-variant-numeric:tabular-nums">${b.position === null ? '<span class="muted">Awaiting score</span>' : fmtPos(b.position)}</td>
       <td class="muted">${b.position === null ? '—' : `R ${cueText(b.effectiveCues?.[cueKind]?.R)}<br>D ${cueText(b.effectiveCues?.[cueKind]?.D)}`}</td>
     </tr>`).join('') || `<tr><td colspan="5" class="muted">${filter === 'mine' && view.bills.length ? 'Nothing in your committees or on the floor. Switch to "All bills" to see the rest.' : 'No bills yet.'}</td></tr>`}</tbody>`;
+  wireProjects($('bills'));
   $('bills').querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
     editing = b.dataset.edit; renderIntro(mySeat); $('intro-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
   }));

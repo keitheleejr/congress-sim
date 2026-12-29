@@ -337,9 +337,10 @@ export function floorPasses(tally, settings = DEFAULT_SETTINGS) {
 // Committee markup: simple majority of members voting, bots cue off the chair.
 export function committeeVote(chamber, bill, ctx, ballots = {}) {
   const members = chamber.seats.filter((x) => x.committees.includes(bill.committee)).map((x) => x.id);
-  const tally = tallyVote(chamber.seats, bill, { ...ctx, rules: { ...ctx.rules, cueSource: 'chair' } }, ballots, { members });
-  const staffPenalty = ctx.rules?.committeeStaff === 'half';
-  return { ...tally, members, reported: tally.yes > tally.no, extraSession: staffPenalty };
+  // Markup follows the chair, unless committees have lost their staff to the leadership.
+  const cueSource = ctx.rules?.committeeStaff === 'half' ? 'leader' : 'chair';
+  const tally = tallyVote(chamber.seats, bill, { ...ctx, rules: { ...ctx.rules, cueSource } }, ballots, { members });
+  return { ...tally, members, reported: tally.yes > tally.no };
 }
 
 // ---------- Speeches ----------
@@ -504,8 +505,10 @@ export const REFORMS = {
   'closed-rules-default': { label: 'Closed or structured rules by default', apply: (r) => ({ ...r, defaultRule: 'structured' }), centralization: 15 },
   'open-rules-default': { label: 'Open rules by default', apply: (r) => ({ ...r, defaultRule: 'open' }), centralization: -15 },
   'leadership-bypass': { label: 'Leadership may bypass committee', apply: (r) => ({ ...r, leadershipBypass: true, cueSource: 'leader' }), centralization: 20 },
-  'cut-committee-staff': { label: 'Cut committee staff by half', apply: (r) => ({ ...r, committeeStaff: 'half' }), centralization: 10 },
-  'restore-committee-staff': { label: 'Restore committee staff', apply: (r) => ({ ...r, committeeStaff: 'full' }), centralization: -10 },
+  // Without their own staff, committees lean on party leaders: members take cues from the
+  // Speaker and the Minority Leader, even in markup.
+  'cut-committee-staff': { label: 'Cut committee staff by half (members follow party leaders, even in markup)', apply: (r) => ({ ...r, committeeStaff: 'half', cueSource: 'leader' }), centralization: 10 },
+  'restore-committee-staff': { label: 'Restore committee staff', apply: (r) => ({ ...r, committeeStaff: 'full', cueSource: r.speakerControlsRules || r.leadershipBypass ? 'leader' : 'chair' }), centralization: -10 },
   'ban-earmarks': { label: 'Ban earmarks', apply: (r) => ({ ...r, earmarks: false }), centralization: 5 },
   'restore-earmarks': { label: 'Restore earmarks', apply: (r) => ({ ...r, earmarks: true }), centralization: -5 },
   'discharge-easier': { label: 'Discharge petition at a simple majority (51 signatures)', apply: (r) => ({ ...r, dischargeThreshold: 51 }), centralization: -10 },

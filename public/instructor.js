@@ -485,6 +485,18 @@ function renderBotForm() {
   if (keep) $('bb-sponsor').value = keep;
 }
 
+function projectsCell(b) {
+  const ps = (state.projects ?? []).filter((p) => p.billId === b.id && ['approved', 'requested'].includes(p.status));
+  const who = (id) => { const s = state.seats.find((x) => x.id === id); return s ? seatLabel(s) : id; };
+  const open = state.rules.earmarks && b.stage === 'committee';
+  if (!ps.length && !open) return '';
+  return `<div style="margin-top:6px;font-size:13px">${ps.length ? `<b>Projects:</b>${ps.map((p) => `<div style="margin-top:2px">${esc(who(p.seatId))}: ${esc(p.text)}${p.status === 'requested' ? ' <span class="muted">(requested)</span>' : ''}
+      ${p.status === 'requested' ? `<button class="btn-link" type="button" data-pyes="${p.id}">approve</button>` : ''}<button class="btn-link" type="button" data-pno="${p.id}">${p.status === 'requested' ? 'decline' : 'remove'}</button></div>`).join('')}` : ''}
+    ${open && ps.filter((p) => p.status === 'approved').length < 5 ? `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">Add a project (as the chair)</summary><div class="row" style="margin-top:4px">
+      <select id="ia-seat-${b.id}" style="width:auto;max-width:220px;min-height:32px">${state.seats.map((x) => `<option value="${x.id}">${esc(seatLabel(x))}</option>`).join('')}</select>
+      <input type="text" maxlength="100" id="ia-text-${b.id}" placeholder="What the project is" style="min-width:150px;min-height:32px"><button class="btn small" type="button" data-padd="${b.id}">Add</button></div></details>` : ''}</div>`;
+}
+
 function renderBills() {
   const t = $('bills');
   if (inUse(t)) return;
@@ -509,8 +521,9 @@ function renderBills() {
   };
   t.innerHTML = `<thead><tr><th>Bill</th><th>Committee</th><th>Stage</th><th>Position</th><th>${kind === 'leader' ? 'Party leader cues' : 'Chair / ranking cues'}</th></tr></thead><tbody>
     ${[...state.bills].reverse().map((b) => `<tr>
-      <td><b>${esc(b.num)}</b> ${esc(b.title)}${b.kind === 'cr' ? ` <span class="pill">CR · ${b.crCycles}</span>` : b.kind === 'appropriations' ? ' <span class="pill">Full-year</span>' : ''}<div class="muted">${esc(stud(b.sponsor))} · cycle ${b.cycle}</div>
+      <td><b>${esc(b.num)}</b> ${esc(b.title)}${b.kind === 'cr' ? ` <span class="pill">CR · ${b.crCycles}</span>` : b.kind === 'appropriations' ? ' <span class="pill">Full-year</span>' : ''}<div class="muted">${esc(stud(b.sponsor))} · week ${b.cycle}</div>
         ${b.description ? `<details ${b.position === null ? 'open' : ''} style="margin-top:4px"><summary class="muted" style="cursor:pointer">What it does</summary><p style="margin:6px 0 0;white-space:pre-line;font-size:14px">${esc(b.description)}</p></details>` : ''}
+        ${projectsCell(b)}
         ${b.stage === 'reported' ? `<div class="row" style="margin-top:6px">${['open', 'structured', 'closed'].map((r) => `<button class="btn small" data-rule="${r}" data-bill="${b.id}" type="button">${r} rule</button>`).join('')}</div>` : ''}
       </td>
       <td>${COMMITTEE_LABELS[b.committee]}</td>
@@ -526,6 +539,9 @@ function renderBills() {
   t.querySelectorAll('[data-cue-bill]').forEach((sel) => (sel.onchange = () =>
     admin({ type: 'cue-override', billId: sel.dataset.cueBill, kind, party: sel.dataset.cueParty, cue: sel.value === 'auto' ? null : +sel.value }, 'Cue updated')));
   t.querySelectorAll('[data-rule]').forEach((b) => (b.onclick = () => admin({ type: 'rule', billId: b.dataset.bill, rule: b.dataset.rule }, 'Rule set')));
+  t.querySelectorAll('[data-pyes]').forEach((b) => (b.onclick = () => admin({ type: 'decide-project', projectId: b.dataset.pyes, approve: true }, 'Project approved')));
+  t.querySelectorAll('[data-pno]').forEach((b) => (b.onclick = () => admin({ type: 'decide-project', projectId: b.dataset.pno, approve: false }, 'Project removed')));
+  t.querySelectorAll('[data-padd]').forEach((b) => (b.onclick = () => admin({ type: 'add-project', billId: b.dataset.padd, seatId: $(`ia-seat-${b.dataset.padd}`).value, text: $(`ia-text-${b.dataset.padd}`).value }, 'Project added')));
   t.querySelectorAll('[data-floor]').forEach((b) => (b.onclick = () => {
     if (confirm('Skip committee and send this bill to the floor?')) admin({ type: 'send-to-floor', billId: b.dataset.floor }, 'Sent to the floor');
   }));

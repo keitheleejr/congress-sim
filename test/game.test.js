@@ -854,3 +854,45 @@ test('only a student can file the motion to vacate', async () => {
   const bot = g.seats.find((s) => !s.studentId && s.party === g.majorityParty && s.role !== 'speaker');
   assert.throws(() => fileVacate(g, bot.id), /member of the House/);
 });
+
+test('earmarks: members request, the chair decides; projects move votes; a ban strips them', async () => {
+  const { requestProject, decideProject, addProject, assignRole, whipCount, MAX_PROJECTS } = await import('../src/game/game.js');
+  let g = newGame({ roster });
+  const majs = g.seats.filter((s) => s.studentId && s.party === g.majorityParty);
+  const chair = majs[0].id, member = majs[1].id;
+  g = assignRole(g, chair, 'chair-transportation');
+  g = advancePhase(g);
+  g = introduceBill(g, chair, { title: 'Highway bill', committee: 'transportation', position: 0.3 });
+  g = requestProject(g, member, 'HR1', 'Replace the Route 9 bridge');
+  assert.throws(() => requestProject(g, member, 'HR1', 'Again'), /already has a request/);
+  assert.throws(() => decideProject(g, member, 'E1', true), /Only the chair/);
+  g = decideProject(g, chair, 'E1', true);
+  assert.deepEqual(g.bills[0].projects, [member]);
+  // The chair buys a simulated member's vote with a project.
+  g.bills[0].stage = 'floor'; g.bills[0].rule = 'open';
+  const before = whipCount(g, 'HR1');
+  const target = before.members.find((m) => !m.student && m.vote === 'no' && m.steps <= 2) ?? before.members.find((m) => !m.student && m.vote === 'no');
+  g.bills[0].stage = 'committee';
+  g = addProject(g, chair, 'HR1', target.id, 'Rural broadband grant');
+  g.bills[0].stage = 'floor';
+  const after = whipCount(g, 'HR1').members.find((m) => m.id === target.id);
+  assert.ok(after.margin > target.margin, 'a project pulls a member toward yes');
+  g.bills[0].stage = 'committee';
+  const free = g.seats.filter((s) => !s.studentId && !g.bills[0].projects.includes(s.id));
+  for (let i = 0; g.bills[0].projects.length < MAX_PROJECTS; i++) g = addProject(g, chair, 'HR1', free[i].id, `Project ${i}`);
+  assert.throws(() => addProject(g, chair, 'HR1', free[40].id, 'One too many'), /at most/);
+  // A ban strips them.
+  g = adoptReform(g, 'ban-earmarks');
+  assert.deepEqual(g.bills[0].projects, []);
+  assert.ok(g.projects.every((p) => p.status === 'struck'));
+  assert.throws(() => requestProject(g, member, 'HR1', 'x'), /banned/);
+});
+
+test('cutting committee staff makes members follow party leaders, even in markup', async () => {
+  let g = adoptReform(newGame({ roster }), 'cut-committee-staff');
+  assert.equal(g.rules.cueSource, 'leader');
+  g = adoptReform(g, 'restore-committee-staff');
+  assert.equal(g.rules.cueSource, 'chair');
+  g = adoptReform(adoptReform(g, 'speaker-names-rules'), 'restore-committee-staff');
+  assert.equal(g.rules.cueSource, 'leader', 'other leadership reforms still hold');
+});

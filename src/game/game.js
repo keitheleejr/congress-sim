@@ -312,7 +312,7 @@ export function introduceBill(state0, seatId, { title, committee, description = 
     statusQuo: state.settings.statusQuo?.[committee] ?? 0,
     stage: 'committee',
     rule: null,
-    projects: state.rules.earmarks ? projects.filter((p) => state.seats.some((s) => s.id === p)).slice(0, 5) : [],
+    projects: [], // district projects are added in committee (see Earmarks)
     cues: { chair: {}, leader: {} },
     history: [{ cycle: state.cycle, text: `Introduced by ${seat.districtName}${pos === null ? '' : ` at ${pos}`}` }],
   };
@@ -796,6 +796,93 @@ export function openVote(state0, { billId, kind, amendment, amendmentId, positio
   return state;
 }
 
+// ---------- Earmarks: district projects ----------
+// A project belongs to a district (a seat), not a person: if the seat changes hands, the
+// project stays with it. Members ask for projects in their own district; the committee's
+// chair (Appropriations' chair for funding bills) approves them or adds their own for any
+// member, up to MAX_PROJECTS per bill. A simulated member with a project leans toward yes;
+// a student gains approval when a bill with their project becomes law, and loses it for
+// voting against their own project.
+export const MAX_PROJECTS = 5;
+export const PROJECT_POINTS = { law: 3, votedAgainst: -2 };
+const projectChairRole = (bill) => `chair-${bill.kind && bill.kind !== 'regular' ? 'appropriations' : bill.committee}`;
+function syncProjects(state, bill) {
+  bill.projects = (state.projects ?? []).filter((p) => p.billId === bill.id && p.status === 'approved').map((p) => p.seatId);
+}
+function projectText(text) {
+  const t = String(text ?? '').trim().slice(0, 100);
+  if (!t) throw new GameError('Say what the project is');
+  return t;
+}
+function earmarkableBill(state, billId) {
+  if (!state.rules.earmarks) throw new GameError('Earmarks are banned under the current rules');
+  const bill = billOf(state, billId);
+  if (bill.stage !== 'committee') throw new GameError('Projects go into a bill while it is in committee');
+  return bill;
+}
+
+export function requestProject(state0, seatId, billId, text, now = 0) {
+  const state = clone(state0);
+  const seat = seatOf(state, seatId);
+  const bill = earmarkableBill(state, billId);
+  state.projects ??= [];
+  if (state.projects.some((p) => p.billId === billId && p.seatId === seatId && ['requested', 'approved'].includes(p.status))) throw new GameError('Your district already has a request on this bill');
+  state.projects.push({ id: `E${state.projects.length + 1}`, billId, seatId, text: projectText(text), requestedBy: seatId, status: 'requested', cycle: state.cycle });
+  log(state, now, `${describe(state, seat)} requests a project in ${bill.num}`);
+  return state;
+}
+
+export function decideProject(state0, actor, projectId, approve, now = 0) {
+  const state = clone(state0);
+  const p = (state.projects ?? []).find((x) => x.id === projectId);
+  if (!p) throw new GameError('No such project', 404);
+  const bill = billOf(state, p.billId);
+  if (actor !== 'instructor' && seatOf(state, actor).role !== projectChairRole(bill)) throw new GameError('Only the chair writing this bill decides its projects', 403);
+  if (approve) {
+    if (!state.rules.earmarks) throw new GameError('Earmarks are banned under the current rules');
+    if (p.status !== 'requested') throw new GameError('That request has already been decided');
+    if (state.projects.filter((x) => x.billId === bill.id && x.status === 'approved').length >= MAX_PROJECTS) throw new GameError(`A bill can carry at most ${MAX_PROJECTS} projects`);
+    p.status = 'approved';
+  } else {
+    if (!['requested', 'approved'].includes(p.status)) throw new GameError('That project is not pending');
+    p.status = p.status === 'approved' ? 'removed' : 'declined';
+  }
+  syncProjects(state, bill);
+  log(state, now, `Project in ${bill.num} for ${describe(state, seatOf(state, p.seatId))}: ${p.status}`);
+  return state;
+}
+
+// The chair puts a project into the bill for any member's district, no request needed.
+export function addProject(state0, actor, billId, targetSeatId, text, now = 0) {
+  const state = clone(state0);
+  const bill = earmarkableBill(state, billId);
+  if (actor !== 'instructor' && seatOf(state, actor).role !== projectChairRole(bill)) throw new GameError('Only the chair writing this bill adds projects', 403);
+  const target = seatOf(state, targetSeatId);
+  state.projects ??= [];
+  if (state.projects.some((p) => p.billId === billId && p.seatId === targetSeatId && p.status === 'approved')) throw new GameError('That district already has a project in this bill');
+  if (state.projects.filter((x) => x.billId === billId && x.status === 'approved').length >= MAX_PROJECTS) throw new GameError(`A bill can carry at most ${MAX_PROJECTS} projects`);
+  state.projects.push({ id: `E${state.projects.length + 1}`, billId, seatId: target.id, text: projectText(text), requestedBy: actor === 'instructor' ? null : actor, status: 'approved', cycle: state.cycle });
+  syncProjects(state, bill);
+  log(state, now, `Project added to ${bill.num} for ${describe(state, target)}`);
+  return state;
+}
+
+// Students: approval for bringing a project home, and a hit for voting against your own.
+function projectPayoffs(state, bill, ballots, when) {
+  for (const p of (state.projects ?? []).filter((x) => x.billId === bill.id && x.status === 'approved')) {
+    const seat = state.seats.find((x) => x.id === p.seatId);
+    if (!seat?.studentId) continue;
+    const before = seat.approval;
+    if (when === 'law') {
+      seat.approval = clamp(seat.approval + PROJECT_POINTS.law, 0, 100);
+      note(state, seat.id, 'approval', seat.approval - before, `Brought a project home: ${p.text} (${bill.num})`);
+    } else if (ballots?.[seat.id] === 'no') {
+      seat.approval = clamp(seat.approval + PROJECT_POINTS.votedAgainst, 0, 100);
+      note(state, seat.id, 'approval', seat.approval - before, `Voted against ${bill.num}, which carries your own project`);
+    }
+  }
+}
+
 // ---------- Petitions: discharge and the motion to vacate ----------
 // Both work by public signatures. Students sign or remove their own; simulated members
 // decide for themselves and look again whenever someone signs and at the end of each week.
@@ -1045,6 +1132,7 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
     lapseAmendments(state, bill, 'floor');
     applyApproval(state, bill, tally.ballots, 2);
     checkPromises(state, bill, tally.ballots, 'floor');
+    projectPayoffs(state, bill, tally.ballots, 'floor');
     if (!passed) {
       bill.stage = 'failed';
       bill.history.push({ cycle: state.cycle, text: `Failed on the floor ${tally.yes}-${tally.no}` });
@@ -1171,6 +1259,7 @@ function checkPromises(state, bill, ballots, when) {
 function enactLaw(state, bill) {
   const lastVote = state.votes.filter((v) => v.billId === bill.id && ['floor', 'override'].includes(v.kind) && v.status === 'closed').at(-1);
   checkPromises(state, bill, lastVote?.result?.ballots ?? {}, 'law');
+  projectPayoffs(state, bill, null, 'law');
   bump(state, bill.sponsor, 'policy', 20, `your ${bill.num} became law`);
   bump(state, bill.sponsor, 'influence', 5, `your ${bill.num} became law`);
   // A CR keeps current funding; everything else moves the committee's status quo.
@@ -1385,6 +1474,14 @@ export function adoptReform(state0, reformId, now = 0) {
   if (!REFORMS[reformId]) throw new GameError('Unknown reform');
   state.rules = applyReform(state.rules, reformId);
   state.adoptedReforms.push(reformId);
+  if (!state.rules.earmarks) {
+    // A ban strips every project out of bills still moving.
+    for (const p of state.projects ?? []) {
+      const b = state.bills.find((x) => x.id === p.billId);
+      if (['requested', 'approved'].includes(p.status) && b && !['law', 'vetoed-final', 'failed', 'tabled', 'died', 'withdrawn'].includes(b.stage)) p.status = 'struck';
+    }
+    for (const b of state.bills) syncProjects(state, b);
+  }
   state.centralization = centralizationIndex(state.adoptedReforms);
   log(state, now, `Reform adopted: ${REFORMS[reformId].label}`);
   return state;
@@ -1679,6 +1776,7 @@ export function viewFor(state, seatId) {
     majorityParty: state.majorityParty,
     congress: state.congress ?? 1,
     floorSchedule: floorSchedule(state),
+    projects: state.projects ?? [],
     petitions: (state.petitions ?? []).map((p) => ({ ...p, needed: petitionNeeded(state, p), count: p.signers.length + p.botSigners.length, botCount: p.botSigners.length, botSigners: undefined })),
     elections: { held: electionsHeld(state), next: electionsHeld(state) < MAX_ELECTIONS ? electionType(state) : null, gameOver: !!state.gameOver },
     settings: { passThreshold: state.settings.passThreshold, overrideThreshold: state.settings.overrideThreshold, presidentParty: state.settings.presidentParty ?? (state.settings.presidentIdeal < 0 ? 'D' : 'R'), electionType: state.settings.electionType ?? 'midterm' },
@@ -1737,7 +1835,7 @@ export function whipCount(state, billId) {
   if (bill.position === null || bill.position === undefined) return { billId, unscored: true };
   const inCommittee = bill.stage === 'committee';
   const cued = { ...bill, cues: effectiveCues(state, bill) };
-  const ctx = ctxFor(state, { favors: state.favors[billId] ?? {}, speech: speechNudges(state, billId, inCommittee ? 'committee' : 'floor'), pressure: pressureOn(state, bill), ...(inCommittee ? { rules: { ...state.rules, cueSource: 'chair' } } : {}) });
+  const ctx = ctxFor(state, { favors: state.favors[billId] ?? {}, speech: speechNudges(state, billId, inCommittee ? 'committee' : 'floor'), pressure: pressureOn(state, bill), ...(inCommittee ? { rules: { ...state.rules, cueSource: state.rules.committeeStaff === 'half' ? 'leader' : 'chair' } } : {}) });
   const pool = inCommittee ? state.seats.filter((s) => s.committees.includes(bill.committee)) : state.seats;
   const members = pool.map((seat) => {
     const base = { id: seat.id, districtName: seat.districtName, party: seat.party, lean: seat.lean, price: seat.price, ideology: seat.ideology, role: seat.role };
