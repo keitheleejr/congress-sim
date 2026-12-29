@@ -494,11 +494,7 @@ function renderMembers() {
       <div class="stat"><div class="k">Bots no</div><div class="v">${w.no}</div></div>
       <div class="stat"><div class="k">Students</div><div class="v">${w.students}</div></div>
       <div class="stat"><div class="k">Needed</div><div class="v">${w.need}</div></div></div>
-    <p style="margin:8px 0 0;font-size:14px"><b>Whip count:</b> ${spare >= 0 ? `<b>${spare} to spare</b>` : `<b>${-spare} short</b>`} before counting students. Projections leave out last-minute wobble, so call it within two or three votes. Only ${inCommittee ? 'the chair and ranking member see' : 'party leaders see'} this count.</p>
     ${w.senate && !inCommittee ? `<p style="margin:4px 0 0;font-size:14px"><b>If it passes the House:</b> ${w.senate.outcome === 'passed' ? `the Senate passes it as written (needs ${w.senate.needed}).` : w.senate.outcome === 'amended' ? `the Senate cuts it back to ${fmtPos(w.senate.position)} to reach ${w.senate.needed} votes.` : 'the Senate majority leader won\'t bring it up.'}</p>` : ''}` : '';
-  $('mem-note').textContent = bill
-    ? (inCommittee ? `${bill.num} is in ${COMMITTEE_LABELS[bill.committee]}, so these are the members who vote on it in markup${studentsHere && !w ? `, plus ${studentsHere} student${studentsHere > 1 ? 's' : ''} you can talk to in person` : ''}. "Lean on" spends capital on this bill.` : `${bill.num} is ${bill.stage === 'vetoed' ? 'facing a veto override' : 'headed to the full House'}, so every member's vote counts. "Lean on" spends capital on this bill.`)
-    : 'Pick a bill above to see who votes on it.';
   const lean = (l) => (l > 0 ? `R+${l}` : l < 0 ? `D+${-l}` : 'even');
   const box = t.parentElement;
   const keep = box.scrollTop;
