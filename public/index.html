@@ -41,7 +41,13 @@
       <section class="card"><div class="between"><h2>Where the bills sit</h2><span class="muted">Left −1 · Right +1</span></div><div class="scale" id="scale"></div></section>
       <section class="card"><div class="between"><h2>Bills</h2><div class="row"><span class="muted" id="bill-count"></span><select id="bill-filter" aria-label="Which bills to show" style="width:auto;min-height:34px;font-size:14px;padding:4px 8px"><option value="mine">My committees</option><option value="all">All bills</option></select></div></div><div class="scroll"><table id="bills"></table></div></section>
       <section class="card hidden" id="amend-card"></section>
-      <section class="card"><div class="between"><h2>Members</h2><span class="muted">Ideology: −1 liberal to +1 conservative · Loyalty: how closely they follow party and committee cues (0–1) · Vulnerability: how much their district can punish them (0–1, toss-up seats near 1) · Cost: capital to move them one step</span></div>
+      <section class="card"><div class="between"><h2>Members</h2></div>
+        <dl class="legend-list">
+          <div><dt>Ideology</dt><dd>−1 liberal to +1 conservative</dd></div>
+          <div><dt>Loyalty</dt><dd>how closely they follow party and committee cues (0 to 1)</dd></div>
+          <div><dt>Vulnerability</dt><dd>how much their district can punish them (0 to 1; toss-up seats are near 1)</dd></div>
+          <div><dt>Cost</dt><dd>capital to move them one step toward yes</dd></div>
+        </dl>
         <div class="row" style="margin-top:10px">
           <label for="mem-bill" style="margin:0">Whipping for</label><select id="mem-bill" style="width:auto;min-height:36px"></select>
           <select id="mem-filter" aria-label="Filter by party" style="width:auto;min-height:36px"><option value="all">Both parties</option><option value="R">Republicans</option><option value="D">Democrats</option></select>

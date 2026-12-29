@@ -123,3 +123,9 @@ dialog::backdrop { background: rgba(16, 25, 34, .55); }
 .sort-btn:hover { color: var(--ink); }
 .sort-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 .sort-btn span { opacity: .6; }
+
+/* Members legend: one term per line */
+.legend-list { margin: 0 0 4px; display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
+.legend-list div { display: flex; gap: 6px; }
+.legend-list dt { font-weight: 600; color: var(--ink); min-width: 92px; }
+.legend-list dd { margin: 0; }
