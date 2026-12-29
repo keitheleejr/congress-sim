@@ -72,6 +72,7 @@ function render() {
 
   renderVotePanel();
   renderFloorSchedule();
+  renderPetitionsPanel();
   renderSpeeches();
   renderWhip();
   renderFunding();
@@ -336,11 +337,36 @@ function renderFloorSchedule() {
   }));
 }
 
+function renderPetitionsPanel() {
+  const box = $('petition-list');
+  if (inUse(box.closest('.card'))) return;
+  const ps = state.petitions ?? [];
+  const live = ps.filter((p) => ['open', 'ripe', 'voting'].includes(p.status));
+  const name = (id) => { const s = state.seats.find((x) => x.id === id); return s ? seatLabel(s) : id; };
+  const need = (p) => (pub.petitions ?? []).find((x) => x.id === p.id)?.needed ?? '?';
+  const stuck = state.bills.filter((b) => b.stage === 'committee' && b.cycle < state.cycle && b.position !== null && !live.some((p) => p.billId === b.id));
+  box.innerHTML = `${live.map((p) => {
+    const b = state.bills.find((x) => x.id === p.billId);
+    return `<div style="border-top:1px solid var(--line-soft);padding:8px 0">
+      <div class="between"><b>${p.kind === 'vacate' ? `Motion to vacate (Speaker ${esc(name(p.target))})` : `Discharge ${esc(b?.num ?? '')} ${esc(b?.title ?? '')}`}</b><span class="muted">${p.signers.length + p.botSigners.length} of ${need(p)}${p.status === 'ripe' ? ' · ready for a vote' : p.status === 'voting' ? ' · voting' : ''}</span></div>
+      <div class="muted">Students: ${p.signers.map((id) => esc(name(id))).join(', ') || 'none'} · simulated members: ${p.botSigners.length}${p.kind === 'vacate' ? ` · minority votes ${p.minorityStance}` : ''}</div>
+      ${p.kind === 'vacate' && p.status !== 'voting' ? `<div class="row" style="margin-top:6px"><label for="iv-stance" style="margin:0">Minority votes</label><select id="iv-stance" style="width:auto;min-height:32px">${['yes', 'no', 'present'].map((x) => `<option value="${x}" ${p.minorityStance === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>` : ''}
+    </div>`;
+  }).join('') || '<p class="muted" style="margin:0">No petitions are circulating.</p>'}
+  <div class="row" style="margin-top:10px">
+    ${stuck.length ? `<select id="ip-bill" aria-label="Bill to discharge" style="width:auto;max-width:260px">${stuck.map((b) => `<option value="${b.id}">${esc(b.num)} ${esc(b.title)}</option>`).join('')}</select><button class="btn small" type="button" id="ip-file">File discharge petition</button>` : ''}
+    ${state.seats.some((s) => s.role === 'speaker') && !live.some((p) => p.kind === 'vacate') ? '<button class="btn small danger" type="button" id="iv-file">File motion to vacate</button>' : ''}
+  </div>`;
+  if ($('ip-file')) $('ip-file').onclick = () => admin({ type: 'discharge', billId: $('ip-bill').value }, 'Petition filed');
+  if ($('iv-file')) $('iv-file').onclick = () => { if (confirm('File a motion to vacate the chair on behalf of the House?')) admin({ type: 'vacate' }, 'Motion to vacate filed'); };
+  if ($('iv-stance')) $('iv-stance').onchange = (e) => admin({ type: 'vacate-stance', stance: e.target.value }, 'Minority position set');
+}
+
 function renderVotePanel() {
   const panel = $('vote-panel');
   const open = state.votes.find((v) => v.status === 'open');
   if (open) {
-    const b = state.bills.find((x) => x.id === open.billId);
+    const b = open.kind === 'vacate' ? { num: 'Motion to vacate the chair', title: '' } : state.bills.find((x) => x.id === open.billId);
     const eligible = state.seats.filter((s) => s.controller === 'student' && (!open.members || open.members.includes(s.id))).length;
     panel.innerHTML = `<h2>Vote open</h2>
       <p style="margin:8px 0 0;font-weight:600">${esc(b.num)} ${esc(b.title)}</p>
@@ -380,6 +406,7 @@ function renderVotePanel() {
   const rank = (b) => { const i = sched.indexOf(b.id); return i === -1 ? 1e6 + state.bills.indexOf(b) : i; };
   const KIND_LABEL = { recommit: 'motion to recommit', floor: 'passage', committee: 'committee vote' };
   const options = state.bills.filter((b) => kindsFor(b).length && b.position !== null).sort((a, b) => rank(a) - rank(b)).flatMap((b) => kindsFor(b).map((k) => `<option value="${b.id}|${k}">${esc(b.num)} ${esc(b.title)} · ${KIND_LABEL[k] ?? k}</option>`));
+  if (inSession && (state.petitions ?? []).some((p) => p.kind === 'vacate' && p.status === 'ripe')) options.unshift('<option value="|vacate">Motion to vacate the chair (privileged: vote now)</option>');
   panel.innerHTML = `${waitingHtml}<h2>Open a vote</h2>
     ${options.length ? `<p class="muted">Pick "amendment" to offer one yourself on a student's behalf.</p>` : ''}${inSession && unscored.length ? `<p class="muted">${unscored.length} bill${unscored.length > 1 ? 's need' : ' needs'} a score before a vote (see Bills).</p>` : ''}
     ${options.length ? `<form id="vote-form">
@@ -401,7 +428,7 @@ function renderVotePanel() {
   f.addEventListener('submit', (e) => {
     e.preventDefault();
     const [billId, kind] = $('vf-pick').value.split('|');
-    const body = { type: 'open-vote', billId, kind };
+    const body = kind === 'vacate' ? { type: 'open-vote', kind } : { type: 'open-vote', billId, kind };
     if (kind === 'amendment') body.amendment = { position: +$('vf-pos').value, author: $('vf-author').value || null };
     admin(body, 'Vote opened');
   });

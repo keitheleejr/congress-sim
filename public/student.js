@@ -151,6 +151,7 @@ function renderRest() {
   renderGavel(mySeat);
   renderRecognize(mySeat);
   renderFloor(mySeat);
+  renderPetitions(mySeat);
   renderScale(me);
   renderBills(mySeat);
   renderResults();
@@ -414,6 +415,48 @@ function renderFloor(mySeat) {
   }));
 }
 
+// ---------- Petitions: discharge and the motion to vacate ----------
+function renderPetitions(mySeat) {
+  const card = $('petition-card');
+  if (!mySeat || view.phase !== 'session') { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  if (inUse(card)) return;
+  const ps = view.petitions ?? [];
+  const live = ps.filter((p) => ['open', 'ripe', 'voting'].includes(p.status));
+  const done = ps.filter((p) => !['open', 'ripe', 'voting'].includes(p.status)).slice(-3).reverse();
+  const nameOf = (id) => { const s = view.seats.find((x) => x.id === id); return s?.studentName ?? s?.districtName ?? id; };
+  const speaker = view.seats.find((s) => s.role === 'speaker');
+  const vacateRule = view.rules.motionToVacate ?? 'majority-caucus';
+  const majorityOnly = vacateRule !== 'one-member';
+  const canVacate = speaker && speaker.id !== mySeat.id && (!majorityOnly || mySeat.party === view.majorityParty) && !live.some((p) => p.kind === 'vacate');
+  const stuck = view.bills.filter((b) => b.stage === 'committee' && b.cycle < view.cycle && b.position !== null && !live.some((p) => p.billId === b.id));
+  const title = (p) => p.kind === 'vacate' ? `Motion to vacate the chair${p.target ? ` (Speaker ${esc(nameOf(p.target))})` : ''}` : (() => { const b = view.bills.find((x) => x.id === p.billId); return `Discharge petition: ${esc(b?.num ?? '')} ${esc(b?.title ?? '')}`; })();
+  const canSign = (p) => p.status === 'open' && !p.signers.includes(mySeat.id) && (p.kind !== 'vacate' || (mySeat.role !== 'speaker' && (!majorityOnly || mySeat.party === view.majorityParty)));
+  const STATUS = { succeeded: 'Succeeded', failed: 'Failed', moot: 'Moot (the bill moved on its own)', expired: 'Expired with the Congress' };
+  card.innerHTML = `<div class="between"><h2>Petitions</h2><span class="muted">Every signature is public</span></div>
+    ${live.map((p) => `<div style="border-top:1px solid var(--line-soft);padding:10px 0">
+      <div class="between"><b>${title(p)}</b><span class="muted">${p.count} of ${p.needed} signatures</span></div>
+      <div class="bar" style="margin-top:6px"><div style="width:${Math.min(100, Math.round((p.count / p.needed) * 100))}%"></div></div>
+      <div class="muted" style="margin-top:6px">Signed by ${p.signers.map((id) => esc(nameOf(id))).join(', ') || 'no students yet'}${p.botCount ? ` and ${p.botCount} simulated member${p.botCount === 1 ? '' : 's'}` : ''}.</div>
+      ${p.status === 'ripe' ? '<div style="margin-top:6px"><b>It has the signatures.</b> The House must now vote on removing the Speaker.</div>' : p.status === 'voting' ? '<div style="margin-top:6px"><b>The House is voting on it now.</b></div>' : ''}
+      ${p.kind === 'vacate' && mySeat.role === 'minority-leader' && p.status !== 'voting' ? `<div class="row" style="margin-top:8px"><label for="vstance" style="margin:0">The minority votes</label><select id="vstance" style="width:auto">${['yes', 'no', 'present'].map((x) => `<option value="${x}" ${p.minorityStance === x ? 'selected' : ''}>${x === 'yes' ? 'Yes: remove the Speaker' : x === 'no' ? 'No: save the Speaker' : 'Present'}</option>`).join('')}</select></div>` : ''}
+      <div class="row" style="margin-top:8px">${canSign(p) ? `<button class="btn small primary" type="button" data-sign="${p.id}">Sign</button>` : ''}${p.status === 'open' && p.signers.includes(mySeat.id) ? `<button class="btn small" type="button" data-unsign="${p.id}">Remove my signature</button>` : ''}</div>
+    </div>`).join('') || '<p class="muted" style="margin:0">No petitions are circulating.</p>'}
+    <div style="border-top:1px solid var(--line);margin-top:8px;padding-top:10px">
+      <h3 style="font-size:15px">Start one</h3>
+      <p class="muted" style="margin:4px 0 0">A discharge petition pulls a bill out of a committee that has sat on it for at least a week. It needs ${view.rules.dischargeThreshold ?? 51} signatures.</p>
+      ${stuck.length ? `<div class="row" style="margin-top:6px"><select id="dp-bill" aria-label="Bill to discharge" style="width:auto;max-width:100%">${stuck.map((b) => `<option value="${b.id}">${esc(b.num)} ${esc(b.title)} (${esc(COMMITTEE_LABELS[b.committee])})</option>`).join('')}</select><button class="btn small" type="button" id="dp-file">File a discharge petition</button></div>` : `<p class="muted" style="margin:4px 0 0">No ${live.some((p) => p.kind === 'discharge') ? 'other ' : ''}bill has been in committee for a week yet.</p>`}
+      <p class="muted" style="margin:10px 0 0">A motion to vacate forces a vote on removing the Speaker. Under the current rules it needs ${vacateRule === 'one-member' ? 'just one member' : vacateRule === 'nine-members' ? 'nine members of the majority' : 'a majority of the majority party'}.</p>
+      ${canVacate ? '<div class="row" style="margin-top:6px"><button class="btn small danger" type="button" id="mv-file">Move to vacate the chair</button></div>' : ''}
+    </div>
+    ${done.length ? `<p class="muted" style="margin:10px 0 0">Recent: ${done.map((p) => `${p.kind === 'vacate' ? 'Motion to vacate' : `Discharge ${esc(view.bills.find((b) => b.id === p.billId)?.num ?? '')}`}: ${STATUS[p.status] ?? p.status}`).join(' · ')}</p>` : ''}`;
+  card.querySelectorAll('[data-sign]').forEach((b) => (b.onclick = () => act({ type: 'sign', petitionId: b.dataset.sign }, 'Signed')));
+  card.querySelectorAll('[data-unsign]').forEach((b) => (b.onclick = () => act({ type: 'unsign', petitionId: b.dataset.unsign }, 'Signature removed')));
+  if ($('dp-file')) $('dp-file').onclick = () => { if (confirm('File a discharge petition? Your signature goes on it first.')) act({ type: 'discharge', billId: $('dp-bill').value }, 'Petition filed'); };
+  if ($('mv-file')) $('mv-file').onclick = () => { if (confirm('Move to vacate the chair? Your name goes on it first, and every signature is public.')) act({ type: 'vacate' }, 'Motion to vacate filed'); };
+  if ($('vstance')) $('vstance').onchange = (e) => { e.target.blur(); act({ type: 'vacate-stance', stance: e.target.value }, 'Position set'); };
+}
+
 // "Lean on" opens a pop-up to spend capital on one member for one bill.
 function openLean(seatId, billId = null) {
   const s = view.seats.find((x) => x.id === seatId);
@@ -450,14 +493,14 @@ function renderVote(mySeat) {
   const card = $('vote-card');
   const open = view.votes.find((v) => v.status === 'open');
   if (!open || !mySeat) { card.classList.add('hidden'); return; }
-  const bill = view.bills.find((b) => b.id === open.billId);
+  const bill = open.kind === 'vacate' ? { num: 'Motion to vacate the chair', title: '', position: null } : view.bills.find((b) => b.id === open.billId);
   const eligible = !open.members || open.members.includes(mySeat.id);
   card.classList.remove('hidden');
-  const kind = { committee: 'Committee vote', floor: 'Floor vote', amendment: 'Amendment vote', override: 'Veto override vote' }[open.kind];
+  const kind = { committee: 'Committee vote', floor: 'Floor vote', amendment: 'Amendment vote', override: 'Veto override vote', recommit: 'Motion to recommit', vacate: 'Vote to remove the Speaker' }[open.kind];
   const am = open.amendment?.id ? (view.amendments ?? []).find((a) => a.id === open.amendment.id) : null;
   const target = open.kind === 'amendment'
     ? `Amendment${am ? `: “${esc(am.note)}”` : ''} — moves the bill from ${fmtPos(bill.position)} to ${fmtPos(open.amendment.position)}`
-    : `Bill at ${fmtPos(bill.position)}`;
+    : open.kind === 'vacate' ? 'Yes removes the Speaker from the chair; no keeps them.' : open.kind === 'recommit' ? 'Yes sends the bill back to committee; no keeps it on the floor.' : `Bill at ${fmtPos(bill.position)}`;
   card.innerHTML = `<div class="between"><h2>${kind} open</h2><span class="muted">${view.openVoteCount ?? 0} students have voted</span></div>
     <p style="margin:8px 0 0;font-weight:600">${esc(bill.num)} ${esc(bill.title)}</p>
     <p class="muted" style="margin:4px 0 0">${target}${bill.rule ? ` · ${bill.rule} rule` : ''}</p>
@@ -775,7 +818,7 @@ function renderResults() {
   $('results').innerHTML = `<thead><tr><th>Vote</th><th>Result</th><th>Your vote</th></tr></thead><tbody>
     ${closed.map((v) => {
       const b = view.bills.find((x) => x.id === v.billId);
-      return `<tr><td><b>${esc(b?.num)}</b> ${esc(b?.title)}<div class="muted">${v.kind}</div></td>
+      return `<tr><td>${v.kind === 'vacate' ? '<b>Motion to vacate the chair</b>' : `<b>${esc(b?.num)}</b> ${esc(b?.title)}`}<div class="muted">${v.kind}</div></td>
         <td>${v.result.yes}–${v.result.no} <span class="muted">${v.result.passed ? 'passed' : 'failed'}</span></td>
         <td>${me && v.result.ballots[me] ? v.result.ballots[me] : '—'}</td></tr>`;
     }).join('') || '<tr><td colspan="3" class="muted">No votes yet.</td></tr>'}</tbody>`;

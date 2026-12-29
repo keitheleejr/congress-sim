@@ -15,7 +15,7 @@ async function refresh() {
   const bill = shown ? v.bills.find((b) => b.id === shown.billId) : null;
 
   $('eyebrow').textContent = v.phase === 'setup' ? `${ordinal(v.congress ?? 1)} Congress · ${v.phaseLabel}` : `${ordinal(v.congress ?? 1)} Congress · Week ${v.cycle}`;
-  $('title').textContent = bill ? `${bill.num} ${bill.title}` : 'The House';
+  $('title').textContent = shown?.kind === 'vacate' ? 'Motion to vacate the chair' : bill ? `${bill.num} ${bill.title}` : 'The House';
 
   const verdict = $('verdict');
   if (open) {
@@ -81,6 +81,8 @@ async function refresh() {
     v.rules.chairSelection === 'caucus' ? 'Caucus elects chairs' : 'Chairs by seniority',
     `${v.rules.defaultRule[0].toUpperCase() + v.rules.defaultRule.slice(1)} rules by default`,
     v.rules.earmarks ? 'Earmarks allowed' : 'Earmarks banned',
+    `Discharge petition: ${v.rules.dischargeThreshold ?? 51} signatures`,
+    `Motion to vacate: ${{ 'one-member': 'any one member', 'nine-members': 'nine majority members', 'majority-caucus': 'majority of the majority' }[v.rules.motionToVacate ?? 'majority-caucus']}`,
     ...v.adoptedReforms.map((x) => `Reform: ${x.label}`),
   ];
   $('rules').innerHTML = rules.map(esc).join('<br>');

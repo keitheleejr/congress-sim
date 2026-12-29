@@ -29,8 +29,8 @@ export const STARTING_RULES = {
   leadershipBypass: false,
   committeeStaff: 'full', // 'full' | 'half'
   earmarks: true,
-  dischargeThreshold: 50,
-  motionToVacate: 'majority-caucus', // 'one-member' | 'nine-members' | 'majority-caucus'
+  dischargeThreshold: 51, // signatures to pull a bill out of committee: a majority of the House, like the real 218 of 435
+  motionToVacate: 'majority-caucus', // who can force a vote to remove the Speaker: 'one-member' | 'nine-members' | 'majority-caucus'
 };
 
 // ---------- Small helpers ----------
@@ -508,10 +508,11 @@ export const REFORMS = {
   'restore-committee-staff': { label: 'Restore committee staff', apply: (r) => ({ ...r, committeeStaff: 'full' }), centralization: -10 },
   'ban-earmarks': { label: 'Ban earmarks', apply: (r) => ({ ...r, earmarks: false }), centralization: 5 },
   'restore-earmarks': { label: 'Restore earmarks', apply: (r) => ({ ...r, earmarks: true }), centralization: -5 },
-  'discharge-easier': { label: 'Discharge petition at 50 signatures', apply: (r) => ({ ...r, dischargeThreshold: 50 }), centralization: -10 },
+  'discharge-easier': { label: 'Discharge petition at a simple majority (51 signatures)', apply: (r) => ({ ...r, dischargeThreshold: 51 }), centralization: -10 },
   'discharge-harder': { label: 'Discharge petition at 60 signatures', apply: (r) => ({ ...r, dischargeThreshold: 60 }), centralization: 10 },
   'vacate-one-member': { label: 'Motion to vacate: any one member', apply: (r) => ({ ...r, motionToVacate: 'one-member' }), centralization: -10 },
-  'vacate-nine-members': { label: 'Motion to vacate: nine members', apply: (r) => ({ ...r, motionToVacate: 'nine-members' }), centralization: -5 },
+  'vacate-nine-members': { label: 'Motion to vacate: nine members of the majority', apply: (r) => ({ ...r, motionToVacate: 'nine-members' }), centralization: -5 },
+  'vacate-caucus': { label: 'Motion to vacate: only with the majority caucus', apply: (r) => ({ ...r, motionToVacate: 'majority-caucus' }), centralization: 10 },
 };
 
 export const BASE_CENTRALIZATION = 20;

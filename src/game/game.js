@@ -238,6 +238,7 @@ export function advancePhase(state0, now = 0) {
     return state;
   }
   checkFunding(state, 'floor', now);
+  refreshPetitions(state, now);
   state.lastWeek = {
     cycle: state.cycle,
     summaries: Object.fromEntries(state.seats.filter((s) => s.studentId).map((s) => [s.id, cycleSummary(state, s.id)])),
@@ -263,6 +264,7 @@ function endCongress(state) {
     b.history.push({ cycle: state.cycle, text: `Died at the end of the ${ordinal(state.congress ?? 1)} Congress` });
   }
   state.floorOrder = [];
+  for (const p of state.petitions ?? []) if (['open', 'ripe'].includes(p.status)) p.status = 'expired';
 }
 
 // ---------- Bills ----------
@@ -683,6 +685,7 @@ export function spendCapital(state0, seatId, { billId, targetSeat, steps = 1 }) 
   note(state, seatId, 'capital', -cost, `Leaned on ${target.districtName} (${target.party}) for ${billOf(state, billId).num}, ${n} step${n > 1 ? 's' : ''}`);
   state.favors[billId] ??= {};
   state.favors[billId][targetSeat] = (state.favors[billId][targetSeat] ?? 0) + n;
+  refreshPetitions(state); // leaning on a member can win their signature on a discharge petition
   return state;
 }
 
@@ -736,6 +739,14 @@ export function openVote(state0, { billId, kind, amendment, amendmentId, positio
   const state = clone(state0);
   if (state.phase !== 'session') throw new GameError('Open the House before holding votes');
   if (state.votes.some((v) => v.status === 'open')) throw new GameError('Another vote is open');
+  if (kind === 'vacate') {
+    const p = (state.petitions ?? []).find((x) => x.kind === 'vacate' && x.status === 'ripe');
+    if (!p) throw new GameError('No motion to vacate has the signatures it needs');
+    state.votes.push({ id: `V${state.votes.length + 1}`, billId: null, kind: 'vacate', petitionId: p.id, stage: 'floor', cycle: state.cycle, status: 'open', openedAt: now, amendment: null, members: null, result: null });
+    p.status = 'voting';
+    log(state, now, 'Vote opened on the motion to vacate the chair');
+    return state;
+  }
   if (amendmentId) {
     const am = (state.amendments ?? []).find((x) => x.id === amendmentId);
     if (!am || am.status !== 'pending') throw new GameError('That amendment is not waiting for a vote');
@@ -782,6 +793,137 @@ export function openVote(state0, { billId, kind, amendment, amendmentId, positio
   state.votes.push(vote);
   if (vote.amendment?.id) state.amendments.find((x) => x.id === vote.amendment.id).status = 'voting';
   log(state, now, `Vote ${vote.id} opened: ${kind} on ${bill.num}`);
+  return state;
+}
+
+// ---------- Petitions: discharge and the motion to vacate ----------
+// Both work by public signatures. Students sign or remove their own; simulated members
+// decide for themselves and look again whenever someone signs and at the end of each week.
+
+export function petitionNeeded(state, p) {
+  if (p.kind === 'discharge') return state.rules.dischargeThreshold ?? 51;
+  const rule = state.rules.motionToVacate ?? 'majority-caucus';
+  if (rule === 'one-member') return 1;
+  if (rule === 'nine-members') return 9;
+  return Math.floor(state.seats.filter((s) => s.party === state.majorityParty).length / 2) + 1; // a majority of the majority
+}
+const vacateMajorityOnly = (state) => (state.rules.motionToVacate ?? 'majority-caucus') !== 'one-member';
+const PETITION_KINDS = { discharge: 'discharge petition', vacate: 'motion to vacate the chair' };
+
+function botSignsDischarge(state, seat, bill) {
+  if (bill.position === null || bill.position === undefined) return false;
+  const cued = { ...bill, cues: effectiveCues(state, bill) };
+  const p = whipProjection(seat, cued, ctxFor(state, { favors: state.favors[bill.id] ?? {}, pressure: pressureOn(state, bill) }));
+  if (p.vote !== 'yes') return false;
+  if (seat.party !== state.majorityParty) return true;
+  // Majority members rarely go around their own committee: only the exposed or the restless.
+  return (seat.vulnerability >= 0.6 && p.margin > 0.05) || seat.loyalty < 0.5;
+}
+
+function botSignsVacate(state, seat) {
+  const speaker = state.seats.find((x) => x.role === 'speaker');
+  if (!speaker || seat.id === speaker.id || seat.party !== state.majorityParty) return false;
+  const dir = state.majorityParty === 'R' ? 1 : -1;
+  // The hardline faction: the majority's six most extreme simulated members, if they sit
+  // well to the Speaker's flank.
+  const faction = state.seats.filter((x) => x.party === state.majorityParty && !x.studentId && x.id !== speaker.id)
+    .sort((a, b) => dir * (b.ideology - a.ideology)).slice(0, 6).map((x) => x.id);
+  return faction.includes(seat.id) && dir * (seat.ideology - speaker.ideology) > 0.05;
+}
+
+function refreshPetitions(state, now = 0) {
+  for (const p of state.petitions ?? []) {
+    if (p.status !== 'open') continue;
+    if (p.kind === 'discharge') {
+      const bill = state.bills.find((b) => b.id === p.billId);
+      if (!bill || bill.stage !== 'committee') { p.status = 'moot'; continue; }
+      for (const seat of state.seats) if (!seat.studentId && !p.botSigners.includes(seat.id) && botSignsDischarge(state, seat, bill)) p.botSigners.push(seat.id);
+      if (p.signers.length + p.botSigners.length >= petitionNeeded(state, p)) {
+        p.status = 'succeeded';
+        bill.stage = 'floor';
+        bill.rule = 'open';
+        bill.history.push({ cycle: state.cycle, text: `Discharged from committee by petition (${p.signers.length + p.botSigners.length} signatures)` });
+        state.floorOrder = [bill.id, ...(state.floorOrder ?? []).filter((id) => id !== bill.id)];
+        bump(state, p.filedBy, 'influence', 5, `your discharge petition freed ${bill.num}`);
+        log(state, now, `Discharge petition succeeds: ${bill.num} goes to the floor`);
+      }
+    } else if (p.kind === 'vacate') {
+      if (!state.seats.some((x) => x.role === 'speaker')) { p.status = 'moot'; continue; }
+      for (const seat of state.seats) if (!seat.studentId && !p.botSigners.includes(seat.id) && botSignsVacate(state, seat)) p.botSigners.push(seat.id);
+      if (p.signers.length + p.botSigners.length >= petitionNeeded(state, p)) {
+        p.status = 'ripe';
+        log(state, now, 'The motion to vacate has the signatures it needs: the House must vote on removing the Speaker');
+      }
+    }
+  }
+}
+
+export function fileDischarge(state0, actor, billId, now = 0) {
+  const state = clone(state0);
+  if (state.phase !== 'session') throw new GameError('The House is not in session');
+  const bill = billOf(state, billId);
+  if (bill.stage !== 'committee') throw new GameError('Only a bill stuck in committee can be discharged');
+  if (bill.cycle >= state.cycle) throw new GameError('A bill must sit in committee at least a week before a discharge petition');
+  if (bill.position === null || bill.position === undefined) throw new GameError('The instructor has to score the bill first');
+  if ((state.petitions ?? []).some((p) => p.kind === 'discharge' && p.billId === billId && p.status === 'open')) throw new GameError(`There is already a petition on ${bill.num}`);
+  state.petitions ??= [];
+  const filer = actor === 'instructor' ? null : seatOf(state, actor);
+  const p = { id: `P${state.petitions.length + 1}`, kind: 'discharge', billId, filedBy: filer?.id ?? null, cycle: state.cycle, signers: filer ? [filer.id] : [], botSigners: [], status: 'open' };
+  state.petitions.push(p);
+  log(state, now, `Discharge petition filed on ${bill.num}`);
+  refreshPetitions(state, now);
+  return state;
+}
+
+export function fileVacate(state0, actor, now = 0) {
+  const state = clone(state0);
+  if (state.phase !== 'session') throw new GameError('The House is not in session');
+  const speaker = state.seats.find((x) => x.role === 'speaker');
+  if (!speaker) throw new GameError('The chair is already vacant');
+  if ((state.petitions ?? []).some((p) => p.kind === 'vacate' && ['open', 'ripe'].includes(p.status))) throw new GameError('A motion to vacate is already pending');
+  const filer = actor === 'instructor' ? null : seatOf(state, actor);
+  if (filer && filer.id === speaker.id) throw new GameError('The Speaker cannot move to vacate the chair');
+  if (filer && vacateMajorityOnly(state) && filer.party !== state.majorityParty) throw new GameError('Under the current rules only members of the majority can move to vacate');
+  state.petitions ??= [];
+  const p = { id: `P${state.petitions.length + 1}`, kind: 'vacate', billId: null, target: speaker.id, filedBy: filer?.id ?? null, cycle: state.cycle, signers: filer ? [filer.id] : [], botSigners: [], status: 'open', minorityStance: 'yes' };
+  state.petitions.push(p);
+  log(state, now, 'Motion to vacate the chair filed');
+  refreshPetitions(state, now);
+  return state;
+}
+
+export function signPetition(state0, seatId, petitionId, now = 0) {
+  const state = clone(state0);
+  const seat = seatOf(state, seatId);
+  const p = (state.petitions ?? []).find((x) => x.id === petitionId);
+  if (!p || p.status !== 'open') throw new GameError('That petition is not open');
+  if (p.signers.includes(seatId)) throw new GameError('You have already signed');
+  if (p.kind === 'vacate') {
+    if (seat.role === 'speaker') throw new GameError('The Speaker cannot sign');
+    if (vacateMajorityOnly(state) && seat.party !== state.majorityParty) throw new GameError('Under the current rules only members of the majority can sign');
+  }
+  p.signers.push(seatId);
+  refreshPetitions(state, now);
+  return state;
+}
+
+export function unsignPetition(state0, seatId, petitionId) {
+  const state = clone(state0);
+  const p = (state.petitions ?? []).find((x) => x.id === petitionId);
+  if (!p || p.status !== 'open') throw new GameError('That petition is not open');
+  if (!p.signers.includes(seatId)) throw new GameError('You have not signed it');
+  p.signers = p.signers.filter((x) => x !== seatId);
+  return state;
+}
+
+// The Minority Leader decides how the minority votes on removing the Speaker.
+export function setVacateStance(state0, actor, stance) {
+  const state = clone(state0);
+  if (actor !== 'instructor' && seatOf(state, actor).role !== 'minority-leader') throw new GameError('Only the Minority Leader sets the minority\'s position', 403);
+  if (!['yes', 'no', 'present'].includes(stance)) throw new GameError('Choose yes, no or present');
+  const p = (state.petitions ?? []).find((x) => x.kind === 'vacate' && ['open', 'ripe'].includes(x.status));
+  if (!p) throw new GameError('No motion to vacate is pending');
+  p.minorityStance = stance;
   return state;
 }
 
@@ -848,6 +990,7 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
   const state = clone(state0);
   const vote = state.votes.find((v) => v.id === voteId);
   if (!vote || vote.status !== 'open') throw new GameError('That vote is not open');
+  if (vote.kind === 'vacate') return closeVacate(state, vote, ballots, now);
   const bill = billOf(state, vote.billId);
   const favors = state.favors[bill.id] ?? {};
   // Speeches argue for or against the bill, so they count on the bill's own votes, not amendments.
@@ -929,6 +1072,40 @@ export function closeVote(state0, voteId, ballots = {}, now = 0) {
     if (both) enactLaw(state, bill);
   }
   log(state, now, `Vote ${vote.id} closed: ${tally.yes}-${tally.no}${passed ? ' (passed)' : ' (failed)'}`);
+  refreshPetitions(state, now);
+  return state;
+}
+
+// Removing the Speaker. Majority bots stand by their Speaker unless they signed the motion;
+// minority bots follow the Minority Leader's call (yes by default).
+function closeVacate(state, vote, ballots, now) {
+  const p = state.petitions.find((x) => x.id === vote.petitionId);
+  const result = { yes: 0, no: 0, present: 0, notVoting: 0, byParty: {}, ballots: {} };
+  for (const seat of state.seats) {
+    let v;
+    if (seat.controller === 'student') v = ballots[seat.id] ?? 'not-voting';
+    else if (seat.role === 'speaker') v = 'no';
+    else if (seat.party === state.majorityParty) v = p.botSigners.includes(seat.id) || p.signers.includes(seat.id) ? 'yes' : 'no';
+    else v = p.minorityStance ?? 'yes';
+    result.ballots[seat.id] = v;
+    const key = v === 'not-voting' ? 'notVoting' : v;
+    result[key]++;
+    result.byParty[seat.party] ??= { yes: 0, no: 0, present: 0, notVoting: 0 };
+    result.byParty[seat.party][key]++;
+  }
+  vote.result = { ...result, passed: result.yes > result.no };
+  vote.status = 'closed';
+  vote.closedAt = now;
+  const speaker = state.seats.find((x) => x.role === 'speaker');
+  if (vote.result.passed) {
+    p.status = 'succeeded';
+    if (speaker) speaker.role = speaker.kind ?? 'member';
+    log(state, now, `The House vacates the chair ${result.yes}-${result.no}. The speakership is open until the House elects a new Speaker.`);
+  } else {
+    p.status = 'failed';
+    if (speaker) bump(state, speaker.id, 'influence', 5, 'you survived a motion to vacate');
+    log(state, now, `Motion to vacate fails ${result.yes}-${result.no}`);
+  }
   return state;
 }
 
@@ -1500,6 +1677,7 @@ export function viewFor(state, seatId) {
     majorityParty: state.majorityParty,
     congress: state.congress ?? 1,
     floorSchedule: floorSchedule(state),
+    petitions: (state.petitions ?? []).map((p) => ({ ...p, needed: petitionNeeded(state, p), count: p.signers.length + p.botSigners.length, botCount: p.botSigners.length, botSigners: undefined })),
     elections: { held: electionsHeld(state), next: electionsHeld(state) < MAX_ELECTIONS ? electionType(state) : null, gameOver: !!state.gameOver },
     settings: { passThreshold: state.settings.passThreshold, overrideThreshold: state.settings.overrideThreshold, presidentParty: state.settings.presidentParty ?? (state.settings.presidentIdeal < 0 ? 'D' : 'R'), electionType: state.settings.electionType ?? 'midterm' },
     seats,

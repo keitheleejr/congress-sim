@@ -789,3 +789,60 @@ test('chairs call markup votes, the Speaker calls floor votes; amendments need a
     g = closeVoteAs(g, speaker, g.votes.at(-1).id, {});
   }
 });
+
+test('discharge petition: signatures pull a stuck bill to the floor; the threshold is a reform', async () => {
+  const { fileDischarge, signPetition, unsignPetition, petitionNeeded } = await import('../src/game/game.js');
+  let g = advancePhase(newGame({ roster }));
+  const minStudent = g.seats.find((s) => s.studentId && s.party !== g.majorityParty).id;
+  // A centrist bill the majority's chair would sit on.
+  g = introduceBill(g, minStudent, { title: 'Bipartisan farm aid', committee: 'agriculture', position: -0.05 });
+  assert.throws(() => fileDischarge(g, minStudent, 'HR1'), /at least a week/);
+  g = advancePhase(g); // a week later
+  g = fileDischarge(g, minStudent, 'HR1');
+  const p = g.petitions[0];
+  assert.equal(petitionNeeded(g, p), 51);
+  assert.ok(p.signers.includes(minStudent), 'the filer signs');
+  assert.ok(['open', 'succeeded'].includes(p.status));
+  if (p.status === 'open') {
+    assert.ok(p.botSigners.length > 0, 'simulated members sign when the bill helps them');
+    const others = g.seats.filter((s) => s.studentId && s.id !== minStudent);
+    for (const s of others) { if (g.petitions[0].status !== 'open') break; g = signPetition(g, s.id, p.id); }
+    assert.throws(() => signPetition(g, others[0].id, p.id), /already signed|not open/);
+  }
+  const after = g.petitions[0];
+  if (after.status === 'succeeded') {
+    assert.equal(g.bills[0].stage, 'floor');
+    assert.equal(g.bills[0].rule, 'open');
+  } else {
+    g = unsignPetition(g, g.seats.find((s) => s.studentId && s.id !== minStudent).id, p.id);
+  }
+  // A harder threshold after the reform.
+  const g2 = adoptReform(g, 'discharge-harder');
+  assert.equal(petitionNeeded(g2, after), 60);
+});
+
+test('motion to vacate: signatures by rule, then a House vote that can remove the Speaker', async () => {
+  const { fileVacate, signPetition, setVacateStance, assignRole } = await import('../src/game/game.js');
+  let g = advancePhase(newGame({ roster }));
+  const majs = g.seats.filter((s) => s.studentId && s.party === g.majorityParty);
+  const minS = g.seats.find((s) => s.studentId && s.party !== g.majorityParty);
+  g = assignRole(g, minS.id, 'minority-leader');
+  // Starting rule: only with a majority of the majority.
+  assert.throws(() => fileVacate(g, minS.id), /only members of the majority/);
+  g = adoptReform(g, 'vacate-one-member');
+  g = fileVacate(g, majs[0].id);
+  const p = g.petitions.at(-1);
+  assert.equal(p.status, 'ripe', 'one member is enough under that rule');
+  g = setVacateStance(g, minS.id, 'yes');
+  g = openVote(g, { kind: 'vacate' });
+  const v = g.votes.at(-1);
+  assert.equal(v.kind, 'vacate');
+  g = closeVote(g, v.id, Object.fromEntries(g.seats.filter((s) => s.studentId).map((s) => [s.id, 'yes'])));
+  const res = g.votes.at(-1).result;
+  if (res.passed) assert.ok(!g.seats.some((s) => s.role === 'speaker'), 'the chair is vacant');
+  else assert.ok(g.seats.some((s) => s.role === 'speaker'));
+  // Nine-member rule counts only majority signatures.
+  let h = adoptReform(advancePhase(newGame({ roster })), 'vacate-nine-members');
+  h = fileVacate(h, majs[0].id);
+  assert.throws(() => signPetition(h, minS.id, h.petitions.at(-1).id), /only members of the majority/);
+});
