@@ -1,7 +1,7 @@
 import { api, esc, hemicycle, fmtPos, ballotLabel } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
-const BLUE = '#5B8BD6', RED = '#E0605A', NV = '#3A4856', PANEL = '#16212C';
+const BLUE = '#5B8BD6', RED = '#E0605A', NV = '#3A4856', PANEL = '#FFFFFF';
 
 async function refresh() {
   let v;
