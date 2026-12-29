@@ -14,6 +14,7 @@ async function admin(body, ok) {
     const r = await api('admin', { method: 'POST', key, body });
     if (ok) toast(ok);
     document.activeElement?.blur();
+    lastTyped = 0;
     await refresh();
     return r;
   } catch (err) { toast(err.message, true); }
@@ -26,6 +27,22 @@ async function download(path, name) {
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
   a.click();
   URL.revokeObjectURL(url);
+}
+
+// What you've typed into number fields survives the 6-second refresh until you act on it.
+// (Safari doesn't focus a number field when you click its arrows, so checking focus wasn't enough.)
+const drafts = {};
+let lastTyped = 0;
+document.addEventListener('input', (e) => {
+  if (e.target.matches?.('input[type=number][id]')) { drafts[e.target.id] = e.target.value; lastTyped = Date.now(); }
+});
+function restoreDrafts() {
+  for (const [id, v] of Object.entries(drafts)) {
+    const el = document.getElementById(id);
+    // Gone, or the saved value now matches (you submitted it): forget the draft.
+    if (!el || (el.value !== '' && Number(el.value) === Number(v))) delete drafts[id];
+    else el.value = v;
+  }
 }
 
 async function refresh() {
@@ -41,6 +58,7 @@ async function refresh() {
     else { toast(err.message, true); return; }
   }
   render();
+  restoreDrafts();
 }
 
 function seatLabel(s) {
@@ -664,7 +682,7 @@ function start() {
   $('login').classList.add('hidden');
   $('app').classList.remove('hidden');
   refresh();
-  setInterval(() => { if (!document.hidden && !inUse($('app'))) refresh(); }, 6000);
+  setInterval(() => { if (!document.hidden && !inUse($('app')) && Date.now() - lastTyped > 20000) refresh(); }, 6000);
 }
 
 if (key) start();

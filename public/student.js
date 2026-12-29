@@ -788,8 +788,12 @@ function cueControls(bill, mySeat) {
   const r = mySeat?.role ?? '';
   const can = r === `chair-${bill.committee}` || r === `ranking-${bill.committee}` || ['speaker', 'majority-leader', 'minority-leader'].includes(r);
   if (!can || !['committee', 'reported', 'floor'].includes(bill.stage)) return '';
+  // The cue this member has given, so the matching button shows as pressed.
+  const maj = view.majorityParty, min = maj === 'R' ? 'D' : 'R';
+  const mine = r.startsWith('chair-') ? bill.cues?.chair?.[maj] : r.startsWith('ranking-') ? bill.cues?.chair?.[min]
+    : r === 'minority-leader' ? bill.cues?.leader?.[min] : bill.cues?.leader?.[maj];
   return `<div class="row" style="margin-top:6px">${[[1, 'Support'], [0, 'Silent'], [-1, 'Oppose']].map(([v, l]) =>
-    `<button class="btn small" data-cue="${v}" data-bill="${bill.id}" type="button">${l}</button>`).join('')}</div>`;
+    `<button class="btn small${mine === v ? ' on' : ''}" aria-pressed="${mine === v}" data-cue="${v}" data-bill="${bill.id}" type="button">${l}</button>`).join('')}</div>`;
 }
 
 function ruleControls(bill, mySeat) {
